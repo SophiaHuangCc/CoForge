@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+*.db-*
+.env
+node_modules/
+frontend/dist/
+.DS_Store
+*.worker.lock
+.context-client.json
+.context-outbox/
+.context-*.json

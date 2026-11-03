@@ -1,0 +1,162 @@
+[
+  {
+    "id": "SC-01",
+    "title": "Create the project workspace",
+    "description": "Separate API, worker, extraction, persistence, and React modules; document boundaries.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-02",
+    "title": "Persist sessions and process asynchronously",
+    "description": "Queue transcripts durably, process in a separate worker, preserve raw sources, retry failures.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-03",
+    "title": "Build context dashboard and review workflow",
+    "description": "Persistent project threads, connected-agent setup, human discussions, source inspection, knowledge review and history.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-04",
+    "title": "Validate local alpha",
+    "description": "Backend/client/MCP tests, UI interaction tests, TypeScript/build and live two-human/two-agent external-client smoke check.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-05",
+    "title": "Implement Supabase authentication",
+    "description": "Replace fixed local identity with JWT validation; verify expiry, issuers and actual multiuser isolation.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "SC-06",
+    "title": "Migrate SQLite to PostgreSQL",
+    "description": "Add schema migrations, membership policies, indexes and transactional job claims with leases.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "SC-07",
+    "title": "Integrate a real LLM extraction provider",
+    "description": "Agent reports can use structured labels without app-side LLM calls. Optionally add a worker-only LLM adapter and quality evaluation.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-08",
+    "title": "Enable teammate invitations",
+    "description": "Local project membership works. Replace demo identity selection with real accounts and remote invitation acceptance.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "SC-09",
+    "title": "Capture alpha demo and finalize reflection",
+    "description": "Browser host unavailable: capture thread/review/backlog screenshots or recording, review factual AI notes, and add actual team reflection.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "SC-10",
+    "title": "Publish shared task board and repository",
+    "description": "Move this local board to the team's chosen service, confirm owners, push code and link the board in alpha submission.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "SC-11",
+    "title": "Add browser end-to-end coverage",
+    "description": "Component tests and live HTTP workflow pass. Add real-browser end-to-end tests, desktop/mobile layout review and visual evidence.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-12",
+    "title": "Define visibility and transcript retention",
+    "description": "Choose retention defaults, export/deletion behavior, secret redaction and teammate visibility before real-data deployment.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "SC-13",
+    "title": "Measure extraction and retrieval quality",
+    "description": "Evaluate 85% supported claims, 95% processing success and 30% faster retrieval; log latency, costs, corrections and misses.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "SC-14",
+    "title": "Deploy API, frontend and worker",
+    "description": "Choose infrastructure, configure server-only secrets, HTTPS, CORS and CI; verify with real multiuser sessions.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "SC-15",
+    "title": "Explore context conflict detection",
+    "description": "After MVP, flag incompatible assumptions with evidence and human review.",
+    "status": "To Do",
+    "priority": "Low",
+    "assignee": "Unassigned"
+  },
+  {
+    "id": "SC-16",
+    "title": "Connect existing agents through a common interface",
+    "description": "Portable Python client, scoped credentials, downloadable bundle and narrow stdio MCP tools.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-17",
+    "title": "Keep work in persistent connected threads",
+    "description": "Incremental reports, per-thread duplicate-safe IDs, source-preserving extraction and human discussion/resolution.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-18",
+    "title": "Preserve human decisions with evidence",
+    "description": "Save human comments as proposals, verify exact quotes, and expose only confirmed knowledge to permitted agents.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-19",
+    "title": "Recover interrupted publication and processing",
+    "description": "Opt-in private outbox, credential/endpoint isolation, job restart recovery and single-worker exclusion.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "SC-20",
+    "title": "Verify a real agent installation",
+    "description": "Claude Code 2.1.293 MCP handshake passed in an isolated config. Still verify an explicitly selected real project installation, model tool use and actual completed-turn reporting; no actual user agent settings were changed.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  }
+]
