@@ -57,6 +57,30 @@ def initialize():
         CREATE TABLE IF NOT EXISTS comment_sources(
           comment_id TEXT PRIMARY KEY REFERENCES comments(id),
           session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id));
+        CREATE TABLE IF NOT EXISTS conversations(
+          id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),owner_id TEXT NOT NULL,
+          provider TEXT NOT NULL,external_id TEXT,title TEXT NOT NULL,source_kind TEXT NOT NULL,
+          source_locator TEXT,state TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0,
+          source_mtime REAL,source_size INTEGER,synced_at TEXT,checked_at TEXT,error TEXT,
+          message_count INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS conversation_messages(
+          id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id),external_id TEXT NOT NULL,
+          ordinal INTEGER NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,timestamp TEXT NOT NULL,
+          content_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,UNIQUE(conversation_id,external_id));
+        CREATE TABLE IF NOT EXISTS answering_settings(
+          workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id),provider TEXT NOT NULL,model TEXT NOT NULL,
+          updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS questions(
+          id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,
+          request_id TEXT NOT NULL,payload_hash TEXT NOT NULL,question TEXT NOT NULL,answer TEXT NOT NULL,
+          citations TEXT NOT NULL,scope TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,
+          insufficient_evidence INTEGER NOT NULL,coverage TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          UNIQUE(workspace_id,request_id));
+        CREATE INDEX IF NOT EXISTS conversations_workspace ON conversations(workspace_id,state);
+        CREATE INDEX IF NOT EXISTS conversation_messages_source ON conversation_messages(conversation_id,active,ordinal);
+        CREATE INDEX IF NOT EXISTS questions_workspace ON questions(workspace_id,created_at);
         CREATE INDEX IF NOT EXISTS threads_workspace ON threads(workspace_id,updated_at);
         CREATE INDEX IF NOT EXISTS sessions_workspace ON sessions(workspace_id,created_at);
         CREATE INDEX IF NOT EXISTS knowledge_session ON knowledge(session_id);
@@ -88,4 +112,4 @@ def initialize():
         if 'revision' not in columns:
             db.execute('ALTER TABLE knowledge ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
         db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")
-        db.execute('PRAGMA user_version=3')
+        db.execute('PRAGMA user_version=4')

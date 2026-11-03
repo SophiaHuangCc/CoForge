@@ -60,6 +60,29 @@ def main():
             db.execute("INSERT INTO threads(id,workspace_id,connection_id,owner_id,external_id,title,coverage) VALUES(?,?,?,?,?,?,'synthetic_example')", (tid,'demo-workspace',cid,row['user_id'],row['id'],row['title']))
             db.execute('INSERT INTO thread_updates(id,thread_id,connection_id,external_id,payload_hash,session_id) VALUES(?,?,?,?,?,?)', (str(uuid.uuid4()),tid,cid,row['id'],hashlib.sha256(row['transcript'].encode()).hexdigest(),row['id']))
             db.execute('INSERT INTO comments(id,thread_id,user_id,content) VALUES(?,?,?,?)', (str(uuid.uuid4()),tid,'weiwei' if row['user_id']=='sophia' else 'sophia','Synthetic example comment: Let’s keep the evidence attached and review this together.'))
+    # Clearly labeled message-level examples for the current consultation UI.
+    # Never attach real local logs or fabricate model-generated answers.
+    from .conversations import apply_messages
+    examples = [
+        ('example-auth-conversation', 'sophia', 'codex', 'Authentication design · example', [
+            ('user', 'How should teammates sign in to our coding collaboration workspace?'),
+            ('assistant', 'For the local alpha, use two explicit demo identities. Production should use real authenticated accounts and check project membership on every private request.'),
+            ('user', 'Agreed on demo identities for the alpha. Keep the server on localhost. We still need to choose a hosted authentication provider.'),
+            ('assistant', 'That leaves hosted authentication unresolved. A provider label or a connected agent token does not select a conversation or grant access to its history.'),
+        ]),
+        ('example-context-conversation', 'weiwei', 'claude', 'Conversation sharing · example', [
+            ('user', 'My partner should be able to ask why I made a coding decision without entering my original AI thread. How should that work?'),
+            ('assistant', 'Let you choose one existing conversation, preview the visible human and assistant messages, and explicitly attach it to the project. A separate answering model can consult those shared messages and cite them.'),
+            ('user', 'Yes. Watch that exact local conversation for new messages. Exports should clearly say snapshot. Keep the original coding thread unchanged.'),
+            ('assistant', 'Use message-level citations and show when sources were last imported. Do not equate an assistant suggestion with a confirmed human decision. Remote devices and web-only conversations still need additional connectors.'),
+        ]),
+    ]
+    with connect() as db:
+        for cid, uid, provider, title, messages in examples:
+            if db.execute('SELECT 1 FROM conversations WHERE id=?',(cid,)).fetchone():
+                continue
+            db.execute("INSERT INTO conversations(id,workspace_id,owner_id,provider,external_id,title,source_kind,state) VALUES(?,?,?,?,?,?,'example','snapshot')",(cid,'demo-workspace',uid,provider,cid,title))
+            apply_messages(db,cid,[{'external_id':f'{cid}-{index}','role':role,'content':content,'timestamp':''} for index,(role,content) in enumerate(messages)])
     if created:
         with connect() as db:
             for row in db.execute("SELECT k.* FROM knowledge k JOIN sessions s ON s.id=k.session_id WHERE s.workspace_id='demo-workspace' AND k.category='decision' LIMIT 2").fetchall():

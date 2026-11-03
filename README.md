@@ -1,91 +1,53 @@
-# CoForge · connected collaboration alpha
+# CoForge
 
-A project workspace for humans and the coding agents they already use. Agents publish ongoing work into persistent threads; people discuss it, preserve source-backed insights and decide what becomes shared knowledge. Other connected agents can retrieve that confirmed context before their next task.
+A shared project space for teammates working in different AI coding conversations. Choose a specific existing conversation, preview and share its visible messages, then let teammates ask questions in CoForge with links to supporting messages. Their questions do not enter or modify the original coding thread.
 
-**This is a local alpha.** It uses two selectable demo identities, SQLite, a separate background worker, and deterministic labeled extraction. It is not a publicly deployed service and does not automatically connect every AI provider.
+## Run
 
-## Open and run
-
-Open [coforge.code-workspace](coforge.code-workspace) in VS Code, then **Terminal → Run Task → Start local demo**.
-
-Or, from this project folder:
+Open `coforge.code-workspace`, then **Terminal → Run Task → Start local demo**, or run:
 
 ```bash
 bash scripts/dev.sh
 ```
 
-- App: http://127.0.0.1:5173
-- Backlog: http://127.0.0.1:5173/backlog.html
-- API documentation: http://127.0.0.1:8010/docs
-- Stop all services with Ctrl+C in the launcher terminal.
+Open **http://127.0.0.1:5173**. API docs: http://127.0.0.1:8010/docs. Keep the terminal running; Ctrl+C stops the services. Restarting preserves project data. If a port has an active listener, stop the previous demo terminal first. The launcher never kills an unknown process.
 
-Dependencies are installed on this machine. On a fresh macOS/Linux machine, install Python 3.12+ and Node 22, run `bash scripts/setup.sh`, then `bash scripts/dev.sh`. The launcher also detects the course workspace's existing Node installation.
+On a fresh machine, install Python 3.12+ and Node 22, run `bash scripts/setup.sh`, then start the demo.
 
-## The main workflow
+## Try the current workflow
 
-1. Select **Sophia** or **Weiwei** as a local demo identity. This is a demo selector, not production sign-in.
-2. Open **CoForge** to inspect paused synthetic example threads, or **Connector walkthrough · synthetic** to review the live integration-check example if present.
-3. Create your own project. In **People**, add the other local identity as a member.
-4. Select **Connect an agent**, save its private project-scoped credential, and download the portable client bundle.
-5. Give the client or MCP tools to an existing tool-capable agent. Run its check and publish a selected completed-turn update. New turns append to the same thread.
-6. Open that thread, comment as a human, inspect source evidence, and confirm or correct knowledge. Human comments can also be saved as proposed project context.
-7. Let another connected agent retrieve only the human-confirmed context it is allowed to read.
-8. Pause or revoke a connection when needed. The historical thread remains available.
+1. Continue as **Sophia Huang**. Select **CoForge** to see two clearly synthetic example conversations, or create your own project. In **People**, add the other demo identity.
+2. Select **Attach conversation → From this computer**. Find the existing Codex or Claude conversation by title, project folder or thread ID. Preview its messages, check the sharing consent, and attach it. Nothing is attached merely by verifying an agent credential.
+3. A local attachment watches that exact log while the server is running. Continue in your original agent; new visible messages appear in CoForge. Use **Manage sharing** to pause imports or unshare it.
+4. For a conversation without a supported local log, use **Import an export**. This accepts one JSON conversation, not an account archive or shared URL. Exports remain snapshots.
+5. Open **Answering model**. Choose **OpenAI API** or **Anthropic API**, enter your API key privately, load available model IDs, choose a compatible structured-output text model and save. The key stays in backend memory; re-enter it after restarting the server. A ChatGPT or Claude subscription does not itself supply this API credential. Checking a key lists models; questions invoke the model and may incur provider charges.
+6. Switch to **Weiwei Wu** using **LOCAL DEMO IDENTITY**. Open **Ask CoForge**, select all or one attached conversation, and ask a natural-language question. Answers and follow-ups are shared within the project. Open a supporting message to inspect its quote and original speaker.
 
-The frontend checks for updates every three seconds. That refresh interval does not make a disconnected agent publish automatically. See [Connect agents](docs/connect-agents.md) for common-client instructions, optional MCP configuration, the opt-in Claude Code hook and the private offline outbox.
+## Coverage and limits
 
-## What works
+This is a **local alpha** with two selectable identities, SQLite and loopback-only services. It does not provide production sign-in, remote partner access, hosted invitations, or a universal provider connector. Both local identities operate on the same machine; local discovery is not an account-scoped remote connector.
 
-- Project membership with two distinct local human identities, owner checks and member removal that revokes their agent access.
-- Per-person, project-scoped, hashed agent credentials; publish-only or publish-and-read access; pause/resume/revoke.
-- Persistent agent threads, incremental updates, exact retry deduplication scoped to each thread, and safe simultaneous publication.
-- Human discussions, comments, resolve/reopen status, and source-backed proposals from human comments. Resolution stays under human control; new reports do not silently reopen a thread.
-- Source viewing, proposed/confirmed/dismissed knowledge, corrections with stale-edit conflict protection, and attributed review history.
-- Common Python publishing/retrieval client and a narrow stdio MCP tool adapter.
-- Selected-project Claude Code completed-turn hook adapter (tested with synthetic events; not installed in your agent).
-- Optional private outbox for offline reports; explicit flush and retry on the next publication.
-- Durable background jobs, failed extraction retry, interrupted-job recovery, and a single-worker lock.
-- Manual snapshot imports as a secondary fallback, without any claim of live-link synchronization.
+Local adapters read visible user/assistant text in recent Codex and Claude JSONL logs. They exclude system/developer messages, tools, hidden reasoning, images and attachments. They depend on local log formats, which may change. Review previews before sharing; common credential redaction is best effort. Local discovery lists up to 500 recent logs. Closed, moved or inaccessible logs retain their last imported messages with an explicit freshness warning. Removing a source owner from the project pauses further imports from their local sources.
 
-## Explicit limits
+Question answering uses bounded lexical retrieval and a separate model API, rather than resuming the attached coding agents. Only selected excerpts are sent when someone asks. Answers include exact-quote citations validated against those excerpts; this checks provenance, not whether every model claim is true. Coverage can be incomplete. Changed sources are flagged; unsharing hides source-dependent answer history and prevents future source access. Unsharing is not permanent deletion and cannot retract information someone already read.
 
-Human authentication is a local demo, not Supabase. Cross-computer access needs a hosted HTTPS service and real authentication. The backend and dev frontend bind to loopback only.
+Provider/model metadata is persisted, API keys are not. Model IDs come from your account; some listed models may not support the structured-output request. Errors remain explicit, with no canned-answer fallback. Both provider request formats have automated simulated tests; live model quality and billing have not been tested with a real API key.
 
-No LLM API credentials were available, so extraction remains deterministic: lines beginning `Goal:`, `Decision:`, `Discovery:`, `Assumption:` or `Question:` become proposals. The connected agent may write those labels itself; this app does not incur model API costs. Unlabeled updates remain visible even when they yield no structured items.
+The former labeled report-publishing, knowledge-review and MCP/CLI APIs remain for compatibility with existing data and clients. They are no longer the main interface and do not attach an existing conversation. See [the legacy client guide](docs/connect-agents.md) only if maintaining that earlier integration.
 
-Published updates are selected context, not necessarily the complete conversation in the original coding tool. Evidence verifies received content, not the truth of a model's claims. Prompt-driven publishing is best effort; the optional hook must be explicitly configured and validated for your agent version.
-
-The task board is local to the browser, not a synchronized external tracker. Browser automation was unavailable during the build, so automated UI interaction tests do not establish visual layout correctness. Required screenshots/video remain to be captured. Production retention, deletion, Supabase/PostgreSQL, remote invitations, provider-wide compatibility and deployment are backlog work.
-
-## Checks
+## Development
 
 ```bash
 bash scripts/check.sh
 ```
 
-This runs backend tests, UI interaction tests, a strict TypeScript check and the frontend build. For the live integration demonstration, start the app, then run:
+Runs backend tests, UI interaction tests, TypeScript and the production build. See [validation](docs/validation.md) and [the current workflow](docs/conversation-workflow.md).
 
-```bash
-.venv/bin/python scripts/smoke_collaboration.py
-```
+- `frontend/src/App.tsx`: Conversations, Ask CoForge, provider setup and People.
+- `backend/app/conversation_sources.py`: local adapters, supported JSON imports and redaction.
+- `backend/app/conversations.py`: selected attachments, refresh, access and shared questions.
+- `backend/app/answering.py`: OpenAI/Anthropic APIs, bounded retrieval and citation validation.
+- `backend/app/db.py`: additive migration preserving previous project data.
+- `backend/app/collaboration.py`, `clients/`, `backend/app/worker.py`: legacy publishing compatibility.
 
-It uses two real external client processes against the local service, with explicitly synthetic interactions. It leaves a labeled demo workspace and writes a credential-free record to `docs/evidence/live-collaboration.json`. The installed Claude Code 2.1.293 CLI also passed a separate isolated MCP handshake check; no model or actual user configuration was used. Neither check establishes automatic reporting from a real coding session.
-
-## Structure
-
-```text
-frontend/src/         React project/thread, knowledge, connection and people UI
-frontend/tests/       User interaction and dialog-focus tests
-backend/app/auth.py   Demo human identities and scoped agent authentication
-backend/app/main.py   Original snapshot/knowledge API
-backend/app/collaboration.py  Connected threads, comments, clients and retrieval API
-backend/app/db.py     Persistent schema and backward-compatible migration
-backend/app/worker.py Separate durable extraction processor
-clients/              Portable CLI, stdio MCP adapter and private outbox
-scripts/              Setup, launcher, checks and live collaboration smoke check
-docs/                 Requirements, development log, evidence, backlog and handoff
-```
-
-Runtime databases, backups, credentials, outboxes and dependencies are ignored by Git. The API and worker must use the same absolute `DATABASE_PATH`; the launcher sets it. Only one background worker per database is supported. Existing alpha transcripts and reviews are preserved by migration. The seed is idempotent and identifies examples as synthetic.
-
-See [validation](docs/validation.md), [requirements](docs/requirements.md), [development log](docs/development-log.md), and the [alpha submission draft](docs/alpha-release.md). No remote repository has been published and nothing has been submitted for the course.
+Runtime databases, credentials, dependencies, real transcripts and outboxes stay out of Git. See [partner handoff](docs/handoff.md) for remaining work. No deployment or course submission was performed.

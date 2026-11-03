@@ -12,3 +12,6 @@ frontend/dist/
 .context-client.json
 .context-outbox/
 .context-*.json
+
+# User-downloaded local client bundle; maintained source lives in clients/.
+/coforge-client/

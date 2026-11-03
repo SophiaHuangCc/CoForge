@@ -1,24 +1,40 @@
 import os
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from .db import connect, initialize
 from .auth import user, membership
 from .collaboration import router as collaboration_router
+from .conversations import router as conversations_router, watch_conversations
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    yield
+    watcher=asyncio.create_task(watch_conversations())
+    try:
+        yield
+    finally:
+        watcher.cancel()
+        try:await watcher
+        except asyncio.CancelledError:pass
 
 app = FastAPI(title='CoForge — local alpha', lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost','testserver'])
-app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:5173','http://localhost:5173'], allow_methods=['GET','POST','PATCH','DELETE'], allow_headers=['Authorization','Content-Type'])
+app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:5173','http://localhost:5173'], allow_methods=['GET','POST','PATCH','PUT','DELETE'], allow_headers=['Authorization','Content-Type'])
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Do not echo keys, private exports or other request input in validation errors.
+    return JSONResponse(status_code=422,content={'detail':'Check the required fields, supported format and input limits.'})
+
 app.include_router(collaboration_router)
+app.include_router(conversations_router)
 
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1,max_length=100)
@@ -40,7 +56,7 @@ class KnowledgeInput(BaseModel):
 
 @app.get('/health')
 def health():
-    return {'status':'ok','extractor':'mock','authentication':'local-demo-identities','version':'0.2.0'}
+    return {'status':'ok','extractor':'mock','authentication':'local-demo-identities','version':'0.3.0'}
 
 @app.get('/workspaces')
 def workspaces(uid=Depends(user)):
@@ -156,5 +172,6 @@ def remove_member(wid: str,member_id: str,uid=Depends(user)):
         if target['role']=='owner':
             raise HTTPException(409,'The project owner cannot be removed. Ownership transfer is not implemented in this alpha.')
         db.execute('DELETE FROM memberships WHERE workspace_id=? AND user_id=?',(wid,member_id))
+        db.execute("UPDATE conversations SET state='paused',error='Source owner no longer has project access.' WHERE workspace_id=? AND owner_id=? AND source_kind='local' AND state!='detached'",(wid,member_id))
         db.execute("UPDATE agent_connections SET state='revoked',revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND owner_id=?",(wid,member_id))
     return {'user_id':member_id,'status':'removed','agent_credentials':'revoked','history':'preserved'}

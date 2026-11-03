@@ -1,73 +1,68 @@
 import React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import {
-  act,
-  cleanup,
   render,
   screen,
-  waitFor,
   within,
+  waitFor,
+  cleanup,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../src/App";
 import { Dialog } from "../src/components";
-
-let active = "sophia";
-let commentCount = 0;
-let postedComments: string[] = [];
-let captured: any[] = [];
-let connections: any[] = [];
-let removedMember = false;
-const decision = {
-  revision: 0,
-  id: "k1",
-  category: "decision",
-  content: "Keep the original source.",
-  quote: "Decision: Keep the original source.",
-  status: "proposed",
-  session_id: "s1",
-  thread_id: "t1",
-  thread_title: "Designing authentication",
-  edited_by: null,
-  updated_at: "2026-11-03T07:00:00Z",
-};
-let item: any;
-let humanItems: any[] = [];
-const baseThread = {
-  id: "t1",
-  title: "Designing authentication",
+let captured: any[],
+  conversations: any[],
+  questions: any[],
+  configured: boolean,
+  active: string,
+  deny: boolean;
+const base = {
+  id: "c1",
+  title: "Database planning",
+  provider: "codex",
   owner_id: "sophia",
-  status: "open",
-  coverage: "published_updates",
-  agent_name: "Sophia’s agent",
-  provider: "Common client",
-  connection_id: "c1",
-  connection_state: "active",
-  last_seen_at: "2026-11-03T07:00:00Z",
-  updated_at: "2026-11-03T07:00:00Z",
-  created_at: "2026-11-03T06:00:00Z",
-  update_count: 1,
-  comment_count: 0,
+  external_id: "real-thread",
+  source_kind: "local",
+  state: "watching",
+  message_count: 2,
+  revision: 1,
+  synced_at: "2026-11-03T10:00:00Z",
+  checked_at: "2026-11-03T10:00:00Z",
 };
-let thread: any;
-
+const message = {
+  id: "m1",
+  role: "assistant",
+  ordinal: 2,
+  content: "We chose PostgreSQL for transactions.",
+  content_hash: "hash",
+  active: 1,
+};
+const citation = {
+  source_id: "S1",
+  conversation_id: "c1",
+  message_id: "m1",
+  title: base.title,
+  role: "assistant",
+  ordinal: 2,
+  quote: message.content,
+  content_hash: "hash",
+  source_revision: 1,
+};
 beforeEach(() => {
   sessionStorage.clear();
-  active = "sophia";
-  commentCount = 0;
-  postedComments = [];
   captured = [];
-  connections = [];
-  removedMember = false;
-  item = { ...decision };
-  humanItems = [];
-  thread = { ...baseThread };
+  conversations = [{ ...base }];
+  questions = [];
+  configured = false;
+  active = "sophia";
+  deny = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: any, init: any = {}) => {
-      const path = String(input).replace("/api", "");
-      const data = init.body ? JSON.parse(init.body) : {};
-      captured.push({ path, data, method: init.method || "GET" });
+      const path = String(input).replace("/api", ""),
+        method = init.method || "GET",
+        data = init.body ? JSON.parse(init.body) : {};
+      captured.push({ path, method, data });
       let result: any;
       if (path === "/auth/demo-session") {
         active = data.user_id;
@@ -76,434 +71,332 @@ beforeEach(() => {
           name: active === "sophia" ? "Sophia Huang" : "Weiwei Wu",
           token: active + "-token",
         };
-      } else if (path === "/me")
-        result = {
-          id: active,
-          name: active === "sophia" ? "Sophia Huang" : "Weiwei Wu",
-        };
-      else if (path === "/workspaces" && init.method === "POST")
-        result = {
-          id: "new-project",
-          name: data.name,
-          description: data.description,
-        };
-      else if (path === "/workspaces")
-        result = [{ id: "w1", name: "Test project", description: "Synthetic" }];
-      else if (path.includes("/connections") && init.method === "POST") {
-        result = {
-          id: "c2",
-          name: data.name,
-          provider: data.provider,
-          owner_id: active,
-          state: "active",
-          sync_status: "awaiting_first_update",
-          read_context: data.read_context,
-          token: "test-credential-shown-once",
-        };
-        connections.push(result);
-      } else if (path.includes("/connections"))
-        result = connections.map(({ token, ...safe }) => safe);
-      else if (path.includes("/members/weiwei") && init.method === "DELETE") {
-        removedMember = true;
-        result = { status: "removed" };
-      } else if (path.includes("/members"))
+      } else if (path === "/workspaces")
+        result = [{ id: "w1", name: "Test project" }];
+      else if (path.endsWith("/members"))
         result = [
           { user_id: "sophia", name: "Sophia Huang", role: "owner" },
           { user_id: "weiwei", name: "Weiwei Wu", role: "member" },
-        ].filter((member) => !removedMember || member.user_id !== "weiwei");
-      else if (path.startsWith("/workspaces/") && path.includes("/threads?"))
-        result = [{ ...thread, comment_count: commentCount }];
-      else if (path.startsWith("/workspaces/") && path.includes("/knowledge"))
-        result = [{ ...item }, ...humanItems];
-      else if (path === "/threads/t1/comments" && init.method === "POST") {
-        commentCount++;
-        postedComments.push(data.content);
+        ];
+      else if (path.endsWith("/answering/models"))
         result = {
-          id: "comment" + commentCount,
-          user_id: active,
-          content: data.content,
+          models: data.provider === "openai" ? ["gpt-test"] : ["claude-test"],
         };
-      } else if (path === "/threads/t1" && init.method === "PATCH") {
-        thread.status = data.status;
-        result = { ...thread };
-      } else if (path === "/threads/t1")
+      else if (path.endsWith("/answering")) {
+        if (method === "PUT") configured = true;
+        result = { configured, provider: "openai", model: "gpt-test" };
+      } else if (
+        path.includes("/local-conversations/") &&
+        path.includes("/preview")
+      )
         result = {
-          ...thread,
-          updates: [
+          source: {
+            id: "source1",
+            title: "Existing coding conversation",
+            provider: "codex",
+            external_id: "real-thread",
+          },
+          message_count: 2,
+          messages: [
+            { ...message, content: "Preview only: choose PostgreSQL." },
+          ],
+          offset: 0,
+          has_more: false,
+          redaction: "Common credentials are redacted.",
+        };
+      else if (path.includes("/local-conversations?"))
+        result = {
+          items: [
             {
-              id: "u1",
-              session_id: "s1",
-              content: "Decision: Keep the original source.",
-              summary: "Keep the original source.",
-              status: "completed",
-              error: null,
-              agent_name: "Sophia’s agent",
-              provider: "Common client",
-              owner_id: "sophia",
-              created_at: "2026-11-03T07:00:00Z",
+              id: "source1",
+              title: "Existing coding conversation",
+              provider: "codex",
+              external_id: "real-thread",
+              project: "demo",
             },
           ],
-          comments: postedComments.map((content, i) => ({
-            id: "comment" + i,
-            user_id: active,
-            content,
-            kind: "comment",
-            created_at: "2026-11-03T07:01:00Z",
-          })),
-          knowledge: [{ ...item }, ...humanItems],
         };
-      else if (path === "/comments/comment0/knowledge") {
-        result = { ...decision, ...data, id: "human-k1", status: "proposed" };
-        humanItems.push(result);
-      } else if (path === "/knowledge/k1" && init.method === "PATCH") {
-        if (
-          data.expected_revision !== undefined &&
-          data.expected_revision !== item.revision
-        ) {
+      else if (path.endsWith("/conversations/attach")) {
+        if (deny)
           return {
             ok: false,
-            json: async () => ({
-              detail:
-                "Another person updated this item. Load the latest content and review it before saving again.",
-            }),
-          } as Response;
-        }
-        item = {
-          ...item,
-          ...data,
-          revision: item.revision + 1,
-          edited_by: active,
-        };
-        result = item;
-      } else if (path === "/knowledge/k1") result = { ...item };
-      else if (path === "/knowledge/k1/history") result = [];
-      else if (path === "/sessions/s1")
+            json: async () => ({ detail: "Source is no longer available" }),
+          };
+        result = { ...base, id: "c2", title: data.title };
+        conversations.push(result);
+      } else if (path.endsWith("/conversations")) result = conversations;
+      else if (path.endsWith("/questions")) {
+        if (method === "POST") {
+          result = {
+            id: "q" + (questions.length + 1),
+            user_id: active,
+            question: data.question,
+            answer: "The assistant chose PostgreSQL. [S1]",
+            citations: [citation],
+            scope: ["c1"],
+            provider: "openai",
+            model: "gpt-test",
+            coverage: "Used 1 excerpt; context may be incomplete.",
+            created_at: "2026-11-03T10:00:00Z",
+          };
+          questions.unshift(result);
+        } else result = questions;
+      } else if (path.includes("/messages/m1"))
+        result = { conversation: base, message };
+      else if (path.startsWith("/conversations/c1") && method === "PATCH") {
+        conversations = conversations.filter((c) => c.id !== "c1");
+        questions = [];
+        result = { ...base, state: data.state };
+      } else if (path.startsWith("/conversations/"))
         result = {
-          id: "s1",
-          title: "Original source",
-          transcript: "Decision: Keep the original source.",
-          source: "Sophia’s agent",
-          status: "completed",
-          user_id: "sophia",
-          created_at: "2026-11-03T07:00:00Z",
+          ...conversations.find((c) => path.includes(c.id)),
+          messages: [message],
+          offset: 0,
+          has_more: false,
         };
-      else throw new Error("Unhandled mocked endpoint " + path);
+      else throw new Error("Unhandled " + method + " " + path);
       return { ok: true, json: async () => result };
     }),
   );
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-async function enter(options: Parameters<typeof userEvent.setup>[0] = {}) {
-  const user = userEvent.setup(options);
+async function enter() {
+  const user = userEvent.setup();
   render(<App />);
   await user.click(
     await screen.findByRole("button", { name: "Continue as Sophia Huang" }),
   );
-  await screen.findByRole("button", { name: /Designing authentication/ });
+  await screen.findByRole("button", { name: "Database planning" });
   return user;
 }
-
-describe("collaborative workspace", () => {
-  it("requires an explicit local identity and displays persistent threads", async () => {
-    await enter();
-    expect(sessionStorage.getItem("context-token")).toBe("sophia-token");
-    expect(screen.getByText("Selected updates")).toBeTruthy();
-    expect(screen.getByLabelText("LOCAL DEMO IDENTITY")).toBeTruthy();
-  });
-  it("lets a human comment, confirm context and resolve a connected thread", async () => {
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: /Designing authentication/ }),
-    );
-    await screen.findByText("Conversation & updates");
-    await user.type(
-      screen.getByLabelText("Add your perspective"),
-      "Agreed. Keep the source.",
-    );
-    await user.click(screen.getByRole("button", { name: /Post comment/ }));
-    expect(await screen.findByText("Agreed. Keep the source.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(item.status).toBe("confirmed"));
-    await user.click(screen.getByRole("button", { name: "Resolve thread" }));
-    await screen.findByRole("button", { name: "Reopen thread" });
-    expect(
-      captured.some(
-        (c) =>
-          c.path === "/threads/t1/comments" &&
-          c.data.content === "Agreed. Keep the source.",
-      ),
-    ).toBe(true);
-  });
-  it("preserves a human comment as a source-backed knowledge proposal", async () => {
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: /Designing authentication/ }),
-    );
-    await screen.findByText("Conversation & updates");
-    await user.type(
-      screen.getByLabelText("Add your perspective"),
-      "We should keep source evidence with every decision.",
-    );
-    await user.click(screen.getByRole("button", { name: /Post comment/ }));
-    await user.click(
-      await screen.findByRole("button", { name: "Save as project context" }),
-    );
-    const dialog = screen.getByRole("dialog", {
-      name: "Save human insight as project context",
-    });
-    expect(
-      (
-        within(dialog).getByLabelText(
-          "Exact supporting quote",
-        ) as HTMLTextAreaElement
-      ).value,
-    ).toBe("We should keep source evidence with every decision.");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Save proposal" }),
-    );
-    await waitFor(() => expect(humanItems.length).toBe(1));
-    expect(humanItems[0].status).toBe("proposed");
-    expect(
-      captured.some(
-        (c) =>
-          c.path === "/comments/comment0/knowledge" &&
-          c.data.quote ===
-            "We should keep source evidence with every decision.",
-      ),
-    ).toBe(true);
-  });
-  it("shows original evidence and preserves it when knowledge is corrected", async () => {
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: "Shared knowledge 1" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Correct" }));
-    const dialog = screen.getByRole("dialog");
-    const text = within(dialog).getByLabelText("Shared knowledge");
-    await user.clear(text);
-    await user.type(text, "Preserve the original evidence for human review.");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Save correction" }),
-    );
-    await waitFor(() =>
-      expect(item.content).toBe(
-        "Preserve the original evidence for human review.",
-      ),
-    );
-    expect(item.quote).toBe("Decision: Keep the original source.");
-    await user.click(
-      screen.getByRole("button", { name: "Designing authentication" }),
-    );
-    expect(
-      await screen.findByRole("dialog", { name: "Original source" }),
-    ).toBeTruthy();
-  });
-  it("preserves a conflicting draft and lets the human deliberately reload", async () => {
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: "Shared knowledge 1" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Correct" }));
-    const dialog = screen.getByRole("dialog");
-    const field = within(dialog).getByLabelText("Shared knowledge");
-    await user.clear(field);
-    await user.type(field, "My unsaved correction.");
-    item = { ...item, revision: 1, content: "A teammate’s newer correction." };
-    await user.click(
-      within(dialog).getByRole("button", { name: "Save correction" }),
-    );
-    expect(
-      (await screen.findAllByText(/Another person updated this item/)).length,
-    ).toBeGreaterThan(0);
-    expect((field as HTMLTextAreaElement).value).toBe("My unsaved correction.");
-    await user.click(
-      within(dialog).getByRole("button", {
-        name: "Load latest content (replaces this draft)",
-      }),
-    );
-    await waitFor(() =>
-      expect((field as HTMLTextAreaElement).value).toBe(
-        "A teammate’s newer correction.",
-      ),
-    );
-    await user.click(
-      within(dialog).getByRole("button", { name: "Save correction" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(item.revision).toBe(2);
-  });
-  it("creates a connection and shows the private credential only in setup", async () => {
-    const user = await enter();
-    await user.click(screen.getByRole("button", { name: "Connect an agent" }));
-    await user.type(
-      screen.getByLabelText("Agent display name"),
-      "My project agent",
-    );
-    await user.click(screen.getByRole("button", { name: "Create connection" }));
-    expect(
-      await screen.findByText("test-credential-shown-once", {
-        selector: "code",
-      }),
-    ).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    expect(
-      screen.queryByText("test-credential-shown-once", { selector: "code" }),
-    ).toBeNull();
-    expect(
-      await screen.findByText("My project agent", { selector: "h3" }),
-    ).toBeTruthy();
-  });
-  it("lets the project owner deliberately remove a teammate’s access", async () => {
-    const user = await enter();
-    await user.click(screen.getByRole("button", { name: "People" }));
-    await user.click(
-      screen.getByRole("button", { name: "Remove Weiwei Wu's project access" }),
-    );
-    const dialog = screen.getByRole("dialog", {
-      name: "Remove this person’s project access?",
-    });
-    await user.click(
-      within(dialog).getByRole("button", { name: "Remove project access" }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", {
-          name: "Remove Weiwei Wu's project access",
-        }),
-      ).toBeNull(),
-    );
-    expect(removedMember).toBe(true);
-  });
-  it("switches between distinct demo identities", async () => {
-    const user = await enter();
-    await user.selectOptions(
-      screen.getByLabelText("LOCAL DEMO IDENTITY"),
-      "weiwei",
-    );
-    await waitFor(() =>
-      expect(sessionStorage.getItem("context-token")).toBe("weiwei-token"),
-    );
-    expect(
-      (screen.getByLabelText("LOCAL DEMO IDENTITY") as HTMLSelectElement).value,
-    ).toBe("weiwei");
-  });
-  it("filters knowledge and communicates an empty result", async () => {
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: "Shared knowledge 1" }),
-    );
-    await user.type(
-      screen.getByLabelText("Search shared knowledge"),
-      "no matching claim",
-    );
-    expect(await screen.findByText("No matching knowledge")).toBeTruthy();
-  });
-  it("keeps server errors visible in a form", async () => {
-    const user = await enter();
-    await user.click(screen.getByRole("button", { name: "Connect an agent" }));
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: false,
-      json: async () => ({ detail: "Workspace access denied" }),
-    } as Response);
-    await user.type(
-      screen.getByLabelText("Agent display name"),
-      "Denied agent",
-    );
-    await user.click(screen.getByRole("button", { name: "Create connection" }));
-    expect(
-      (await screen.findAllByText("Workspace access denied")).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByRole("dialog")).toBeTruthy();
+it("shows attached conversations and removes the credential-publishing setup", async () => {
+  await enter();
+  expect(screen.queryByRole("button", { name: "Connect an agent" })).toBeNull();
+  expect(screen.getByText("Watching local updates")).toBeTruthy();
+  expect(sessionStorage.getItem("context-token")).toBe("sophia-token");
+});
+it("requires selecting, previewing and consenting before attaching the exact thread", async () => {
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Attach conversation" }));
+  const d = screen.getByRole("dialog");
+  await u.click(
+    await within(d).findByRole("button", {
+      name: /Existing coding conversation/,
+    }),
+  );
+  expect(
+    await within(d).findByText("Preview only: choose PostgreSQL."),
+  ).toBeTruthy();
+  const attach = within(d).getByRole("button", { name: "Attach to project" });
+  expect((attach as HTMLButtonElement).disabled).toBe(true);
+  expect(captured.some((c) => c.path.endsWith("/conversations/attach"))).toBe(
+    false,
+  );
+  await u.click(within(d).getByRole("checkbox"));
+  await u.click(attach);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(
+    captured.find((c) => c.path.endsWith("/conversations/attach")).data,
+  ).toEqual({
+    source_id: "source1",
+    title: "Existing coding conversation",
+    share_with_project: true,
   });
 });
-
-describe("update delivery and source safety", () => {
-  it("waits for slow polls instead of continually invalidating their response", async () => {
-    let tick: (() => void) | undefined;
-    const interval = globalThis.setInterval;
-    const spy = vi.spyOn(globalThis, "setInterval").mockImplementation(((
-      callback: any,
-      delay: any,
-      ...args: any[]
-    ) => {
-      if (delay === 3000) tick = callback;
-      return interval(callback, delay, ...args);
-    }) as typeof setInterval);
-    try {
-      await enter();
-      const original = vi.mocked(fetch).getMockImplementation()!;
-      let release: ((value: Response) => void) | undefined;
-      let threadRequests = 0;
-      vi.mocked(fetch).mockImplementation((input, init) => {
-        if (String(input).includes("/threads?")) {
-          threadRequests++;
-          return new Promise<Response>((resolve) => {
-            release = resolve;
-          });
-        }
-        return original(input, init);
-      });
-      await act(async () => {
-        tick!();
-      });
-      await act(async () => {
-        tick!();
-        tick!();
-        tick!();
-      });
-      expect(threadRequests).toBe(1);
-      await act(async () => {
-        release!({
-          ok: true,
-          json: async () => [
-            { ...baseThread, title: "A newly arrived remote update" },
-          ],
-        } as Response);
-      });
-      expect(
-        screen.getByRole("button", { name: "A newly arrived remote update" }),
-      ).toBeTruthy();
-    } finally {
-      spy.mockRestore();
-    }
+it("retains a failed attachment preview and displays the server error", async () => {
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Attach conversation" }));
+  const d = screen.getByRole("dialog");
+  await u.click(
+    await within(d).findByRole("button", {
+      name: /Existing coding conversation/,
+    }),
+  );
+  await within(d).findByRole("checkbox");
+  await u.click(within(d).getByRole("checkbox"));
+  deny = true;
+  await u.click(within(d).getByRole("button", { name: "Attach to project" }));
+  expect(
+    await within(d).findByText("Source is no longer available"),
+  ).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+});
+it("requires a configured model and supports private setup for both providers", async () => {
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.type(
+    screen.getByLabelText("What would you like to understand?"),
+    "Why PostgreSQL?",
+  );
+  expect(
+    (
+      screen
+        .getAllByRole("button", { name: "Ask CoForge" })
+        .find((e) => e.className === "primary") as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  await u.click(screen.getByRole("button", { name: "Configure model" }));
+  const d = screen.getByRole("dialog");
+  await u.type(
+    within(d).getByLabelText("Provider API key"),
+    "private-test-key",
+  );
+  expect(
+    (within(d).getByLabelText("Provider API key") as HTMLInputElement).type,
+  ).toBe("password");
+  await u.selectOptions(
+    within(d).getByLabelText("Answering provider"),
+    "anthropic",
+  );
+  expect(
+    (within(d).getByLabelText("Provider API key") as HTMLInputElement).value,
+  ).toBe("");
+  await u.type(
+    within(d).getByLabelText("Provider API key"),
+    "another-private-key",
+  );
+  await u.click(
+    within(d).getByRole("button", { name: "Check key and load models" }),
+  );
+  await within(d).findByRole("option", { name: "claude-test" });
+  await u.click(
+    within(d).getByRole("button", { name: "Save answering model" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(captured.find((c) => c.method === "PUT").data.provider).toBe(
+    "anthropic",
+  );
+  expect(sessionStorage.getItem("private-test-key")).toBeNull();
+  expect(screen.queryByDisplayValue("another-private-key")).toBeNull();
+});
+it("answers a teammate question here, opens evidence, and supports followups", async () => {
+  configured = true;
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.type(
+    screen.getByLabelText("What would you like to understand?"),
+    "Why PostgreSQL?",
+  );
+  await u.click(
+    screen
+      .getAllByRole("button", { name: "Ask CoForge" })
+      .find((e) => e.className === "primary")!,
+  );
+  expect(
+    await screen.findByText("The assistant chose PostgreSQL. [S1]"),
+  ).toBeTruthy();
+  await u.click(screen.getByRole("button", { name: /S1 Database planning/ }));
+  const d = screen.getByRole("dialog");
+  expect(
+    await within(d).findByText(message.content, { selector: "pre" }),
+  ).toBeTruthy();
+  await u.keyboard("{Escape}");
+  await u.click(screen.getByRole("button", { name: "Ask a follow-up" }));
+  await u.type(
+    screen.getByLabelText("What would you like to understand?"),
+    "What remains unresolved?",
+  );
+  await u.click(
+    screen
+      .getAllByRole("button", { name: "Ask CoForge" })
+      .find((e) => e.className === "primary")!,
+  );
+  await waitFor(() => expect(questions.length).toBe(2));
+  expect(
+    captured.filter(
+      (c) => c.method === "POST" && c.path.endsWith("/questions"),
+    )[1].data.previous_question_id,
+  ).toBe("q1");
+});
+it("unshares a conversation without modifying its original thread", async () => {
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Database planning" }));
+  await u.click(await screen.findByRole("button", { name: "Manage sharing" }));
+  await u.click(
+    screen.getByRole("button", { name: "Unshare from this project" }),
+  );
+  await waitFor(() => expect(conversations.length).toBe(0));
+  expect(captured.find((c) => c.method === "PATCH").data).toEqual({
+    state: "detached",
   });
-  it("renders hostile source content as text", async () => {
-    item.content = '<img src=x onerror="alert(1)">';
-    const user = await enter();
-    await user.click(
-      screen.getByRole("button", { name: "Shared knowledge 1" }),
-    );
-    expect(screen.getByText('<img src=x onerror="alert(1)">')).toBeTruthy();
+  expect(captured.some((c) => c.method === "DELETE")).toBe(false);
+});
+it("switches local identities and removes owner-only model settings", async () => {
+  const u = await enter();
+  await u.selectOptions(screen.getByLabelText("LOCAL DEMO IDENTITY"), "weiwei");
+  await waitFor(() =>
+    expect(sessionStorage.getItem("context-token")).toBe("weiwei-token"),
+  );
+  await screen.findByRole("button", { name: "Database planning" });
+  expect(screen.queryByRole("button", { name: "Answering model" })).toBeNull();
+});
+it("renders source markup as text", async () => {
+  message.content = '<img src=x onerror="alert(1)">';
+  try {
+    const u = await enter();
+    await u.click(screen.getByRole("button", { name: "Database planning" }));
+    expect(await screen.findByText(message.content)).toBeTruthy();
     expect(document.querySelector("img[onerror]")).toBeNull();
-  });
+  } finally {
+    message.content = "We chose PostgreSQL for transactions.";
+  }
+});
+it("keeps dialog typing focused and supports Escape", async () => {
+  const u = userEvent.setup(),
+    close = vi.fn();
+  function Test() {
+    const [v, setV] = React.useState("");
+    return (
+      <Dialog title="Test" onClose={close}>
+        <label>
+          Value
+          <input value={v} onChange={(e) => setV(e.target.value)} />
+        </label>
+      </Dialog>
+    );
+  }
+  render(<Test />);
+  const input = screen.getByLabelText("Value");
+  await u.type(input, "continuous typing");
+  expect(document.activeElement).toBe(input);
+  await u.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledOnce();
 });
 
-describe("dialog accessibility", () => {
-  it("retains input focus across edits and handles Escape", async () => {
-    const user = userEvent.setup();
-    const close = vi.fn();
-    const Test = () => {
-      const [value, setValue] = React.useState("");
-      return (
-        <Dialog title="Focus test" onClose={() => close()}>
-          <label>
-            Value
-            <input value={value} onChange={(e) => setValue(e.target.value)} />
-          </label>
-        </Dialog>
-      );
-    };
-    render(<Test />);
-    const input = screen.getByLabelText("Value");
-    await user.type(input, "continuous typing");
-    expect((input as HTMLInputElement).value).toBe("continuous typing");
-    expect(document.activeElement).toBe(input);
-    await user.keyboard("{Escape}");
-    expect(close).toHaveBeenCalledOnce();
+it("reuses the request ID when retrying the same failed question", async () => {
+  configured = true;
+  const u = await enter();
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  let attempts = 0;
+  const requestIDs: string[] = [];
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).endsWith("/questions") && init?.method === "POST") {
+      requestIDs.push(JSON.parse(String(init.body)).request_id);
+      if (++attempts === 1)
+        return {
+          ok: false,
+          json: async () => ({ detail: "Provider timed out" }),
+        } as Response;
+    }
+    return original(input, init);
   });
+  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.type(
+    screen.getByLabelText("What would you like to understand?"),
+    "Why PostgreSQL?",
+  );
+  const submit = () =>
+    screen
+      .getAllByRole("button", { name: "Ask CoForge" })
+      .find((e) => e.className === "primary")!;
+  await u.click(submit());
+  await screen.findByText("Provider timed out");
+  await u.click(submit());
+  await screen.findByText("The assistant chose PostgreSQL. [S1]");
+  expect(requestIDs.length).toBe(2);
+  expect(requestIDs[0]).toBe(requestIDs[1]);
 });

@@ -13,6 +13,7 @@ fi
 import socket,sys
 for port in (8010,5173):
  with socket.socket() as server:
+  server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
   try:server.bind(('127.0.0.1',port))
   except OSError:
    print(f'Port {port} is unavailable. Stop the previous demo terminal or choose an unused configuration. No existing process was stopped.',file=sys.stderr)

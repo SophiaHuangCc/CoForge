@@ -1,3 +1,5 @@
+> Historical publishing-alpha material. The current conversation-consultation workflow supersedes the connection and labeled-report UI described below. See [current workflow](conversation-workflow.md) and [README](../README.md). Existing APIs and data remain compatible.
+
 # Connect an existing agent
 
 CoForge does not replace your coding agent or host a new model. The agent you already use can contribute selected project updates, and optionally retrieve human-confirmed project context.

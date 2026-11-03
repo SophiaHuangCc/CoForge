@@ -1,3 +1,5 @@
+> Historical publishing-alpha material. The current conversation-consultation workflow supersedes the connection and labeled-report UI described below. See [current workflow](conversation-workflow.md) and [README](../README.md). Existing APIs and data remain compatible.
+
 # Walkthrough and visual evidence checklist
 
 Start `bash scripts/dev.sh`, then open http://127.0.0.1:5173. Choose a local demo identity. Any screenshot must be labeled local alpha; distinguish synthetic examples from actual work.

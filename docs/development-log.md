@@ -68,3 +68,17 @@
 
 ## Readability pass
 - Increased small secondary labels and darkened muted text instead of relying on the original low-contrast prototype palette. Five selected computed text/background pairs now exceed 4.5:1. Browser-based layout/zoom review is still unavailable and not claimed.
+
+## 2026-11-03 — conversation consultation redesign
+
+The user clarified that sharing means selecting an existing conversation and allowing a teammate to ask about its contents inside CoForge. A token check and selected labeled reports did not satisfy that workflow. Replaced the main interface with Conversations, Ask CoForge and People. Existing legacy APIs, reports, reviews and downloaded user client files were preserved.
+
+Added explicit local conversation discovery/preview/consent, Codex and Claude visible-text adapters, single-conversation JSON imports, message-level storage/citations, source revision/freshness states and a background local-log watcher. No real private conversation was automatically attached. A live read-only discovery check found local sources from both tools; only aggregate counts were recorded.
+
+Implemented both OpenAI Responses and Anthropic Messages answering adapters after the user's provider preference. Provider keys are entered privately in the app and held in server memory. Questions use bounded source excerpts and validated exact quotes; no original agent is resumed. Added shared follow-ups, source evidence inspection, missing-model/error states, request deduplication and source/membership rechecks after inference. Removed members' local imports pause immediately. Updated summaries to carry the source sharer's identity without assuming authorship.
+
+Iterated on simulated provider tests, source append/edit/unavailability checks, export parsing, credential redaction, project isolation and UI interactions. Found and corrected seed timestamp handling, a jsdom scrolling assumption, malformed mapping handling and stale socket checks during launcher restart. The launcher now distinguishes active listeners from recently closed reusable sockets while preserving its refusal to stop unknown processes.
+
+Native Chrome review succeeded for the login, Conversations, Ask CoForge and both provider choices in model settings. No real key was entered. Desktop screenshots were inspected through the computer-use tool; mobile visual verification remains outstanding. The live API smoke record is `docs/evidence/conversation-live-smoke.json`. Model inference is simulated in tests; live answer quality and billing remain unverified until the user configures a provider.
+
+Final automated checkpoint: 60 backend tests and 10 React interaction tests, TypeScript and production build. Two pinned dependency deprecation warnings remain. Changes in this iteration were not pushed or deployed.

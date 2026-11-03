@@ -1,17 +1,5 @@
 import { useEffect, useRef } from "react";
-import {
-  Check,
-  Copy,
-  FileText,
-  GitBranch,
-  Lightbulb,
-  CircleHelp,
-  Target,
-  ShieldCheck,
-  X,
-} from "lucide-react";
-import { person, time } from "./api";
-import type { Knowledge } from "./types";
+import { X } from "lucide-react";
 
 export function Dialog({
   title,
@@ -100,118 +88,13 @@ export function Dialog({
     </div>
   );
 }
-export function Avatar({ id, agent = false }: { id: string; agent?: boolean }) {
+export function Avatar({ id }: { id: string }) {
   return (
     <span
       aria-hidden="true"
-      className={
-        "avatar " +
-        (id === "weiwei" ? "mint" : "") +
-        (agent ? " agent-avatar" : "")
-      }
+      className={"avatar " + (id === "weiwei" ? "mint" : "")}
     >
-      {agent ? <GitBranch size={16} /> : id === "weiwei" ? "WW" : "SH"}
+      {id === "weiwei" ? "WW" : "SH"}
     </span>
-  );
-}
-export function Badge({ value }: { value: string }) {
-  const labels: Record<string, string> = {
-    awaiting_first_update: "Not verified",
-    recent: "Recently connected",
-    stale: "No recent signal",
-    active: "Active",
-    published_updates: "Selected updates",
-    human_discussion: "Human discussion",
-    synthetic_example: "Synthetic example",
-  };
-  return (
-    <span className={"badge " + value}>
-      {value === "confirmed" && <Check size={11} />}{" "}
-      {labels[value] || value.replaceAll("_", " ")}
-    </span>
-  );
-}
-const icons: Record<string, typeof GitBranch> = {
-  decision: GitBranch,
-  discovery: Lightbulb,
-  question: CircleHelp,
-  goal: Target,
-  assumption: ShieldCheck,
-};
-export function KnowledgeCard({
-  item,
-  onSource,
-  onReview,
-  onEdit,
-  onHistory,
-  busy,
-}: {
-  item: Knowledge;
-  onSource: () => void;
-  onReview: (status: string) => void;
-  onEdit: () => void;
-  onHistory: () => void;
-  busy: boolean;
-}) {
-  const Icon = icons[item.category] || FileText;
-  return (
-    <article className="knowledge-card">
-      <div className="row between">
-        <span className={"category " + item.category}>
-          <Icon size={14} />
-          {item.category}
-        </span>
-        <Badge value={item.status} />
-      </div>
-      <p>{item.content}</p>
-      <button className="source-link" onClick={onSource}>
-        <FileText size={13} />
-        {item.thread_title || item.session_title || "View supporting update"}
-      </button>
-      <div className="item-actions">
-        {item.status !== "confirmed" && (
-          <button disabled={busy} onClick={() => onReview("confirmed")}>
-            <Check size={13} />
-            Confirm
-          </button>
-        )}
-        <button onClick={onEdit}>Correct</button>
-        {item.status !== "dismissed" && (
-          <button disabled={busy} onClick={() => onReview("dismissed")}>
-            Dismiss
-          </button>
-        )}
-        <button onClick={onHistory}>History</button>
-      </div>
-      {item.edited_by && (
-        <small className="attribution">
-          Reviewed by {person(item.edited_by)} · {time(item.updated_at)}
-        </small>
-      )}
-    </article>
-  );
-}
-export async function copy(text: string, notify: (message: string) => void) {
-  try {
-    await navigator.clipboard.writeText(text);
-    notify("Copied to clipboard.");
-  } catch {
-    notify("Clipboard access unavailable. Select and copy the displayed text.");
-  }
-}
-export function CopyButton({
-  text,
-  notify,
-  label = "Copy",
-}: {
-  text: string;
-  notify: (message: string) => void;
-  label?: string;
-}) {
-  return (
-    <button className="secondary" onClick={() => void copy(text, notify)}>
-      <Copy size={14} />
-      {label}
-    </button>
   );
 }

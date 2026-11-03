@@ -1,3 +1,5 @@
+> Historical publishing-alpha material. The current conversation-consultation workflow supersedes the connection and labeled-report UI described below. See [current workflow](conversation-workflow.md) and [README](../README.md). Existing APIs and data remain compatible.
+
 # Requirements and implementation scope
 
 ## Product goal — approved refinement
