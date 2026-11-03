@@ -26,4 +26,4 @@ Model APIs have not been invoked with a real key. Provider tests simulate HTTP r
 
 Authentication uses two local demo identities. Remote access, hosted accounts, device-specific connectors, production retention/deletion and deployment remain unfinished. Local logs and exports exclude non-text context and hidden reasoning. The retrieval budget can omit relevant evidence, and exact quote validation cannot prove a generated interpretation is correct.
 
-The specification's retrieval-improvement and supported-claim targets have not been measured with real users or live models. Passing synthetic tests does not establish them. This iteration has not been deployed, pushed or submitted for the course.
+The specification's retrieval-improvement and supported-claim targets have not been measured with real users or live models. Passing synthetic tests does not establish them. Source code is published to the CoForge GitHub repository. No deployment or course submission was performed.

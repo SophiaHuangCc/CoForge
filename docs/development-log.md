@@ -82,3 +82,7 @@ Iterated on simulated provider tests, source append/edit/unavailability checks, 
 Native Chrome review succeeded for the login, Conversations, Ask CoForge and both provider choices in model settings. No real key was entered. Desktop screenshots were inspected through the computer-use tool; mobile visual verification remains outstanding. The live API smoke record is `docs/evidence/conversation-live-smoke.json`. Model inference is simulated in tests; live answer quality and billing remain unverified until the user configures a provider.
 
 Final automated checkpoint: 60 backend tests and 10 React interaction tests, TypeScript and production build. Two pinned dependency deprecation warnings remain. Changes in this iteration were not pushed or deployed.
+
+## 2026-11-03 — GitHub handoff and cleanup
+
+At the user's request, removed unused legacy frontend components and types, excluded the user-downloaded client directory, and added `docs/handoff.md` describing provider inference and message readability work. The cleanup passed all 60 backend tests, 10 UI tests, TypeScript and production build. Staged content passed credential checks. Published the current source to `SophiaHuangCc/CoForge` on `main`; local keys, databases and private conversations were not included.
