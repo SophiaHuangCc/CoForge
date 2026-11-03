@@ -1,4 +1,4 @@
-# Shared Context
+# CoForge
 
 Build a shared project space for human teammates and their existing coding agents. The approved connected-thread workflow in `docs/requirements.md` supersedes the original snapshot-only alpha.
 

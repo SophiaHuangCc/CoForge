@@ -1,6 +1,6 @@
 # Alpha release & task backlog — team-review draft
 
-**Project:** Shared Context for AI-Assisted Software Development
+**Project:** CoForge for AI-Assisted Software Development
 
 **Team:** Weiwei Wu and Sophia Huang
 

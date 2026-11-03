@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Common Shared Context client. Standard library only; works from other projects.
+"""Common CoForge client. Standard library only; works from other projects.
 
 Credentials come from CONTEXT_AGENT_TOKEN, never CLI arguments. Same update ID +
 same content is safe to retry. Do not publish credentials or unrelated projects.
@@ -48,7 +48,7 @@ class Client:
                 detail = 'Request rejected'
             raise ClientError(f'HTTP {error.code}: {detail}') from None
         except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise ClientError('Cannot reach Shared Context. Check the server and CONTEXT_API_URL. The update was not acknowledged; retry with the SAME update ID.') from error
+            raise ClientError('Cannot reach CoForge. Check the server and CONTEXT_API_URL. The update was not acknowledged; retry with the SAME update ID.') from error
 
     def outbox(self):
         root = os.getenv('CONTEXT_OUTBOX_DIR')
@@ -158,7 +158,7 @@ def main(argv=None):
         print(json.dumps(result, indent=2))
         return 0
     except (ClientError, OSError, ValueError) as error:
-        print(f'Shared Context: {error}', file=sys.stderr)
+        print(f'CoForge: {error}', file=sys.stderr)
         return 1
 
 if __name__ == '__main__':

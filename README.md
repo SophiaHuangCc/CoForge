@@ -1,4 +1,4 @@
-# Shared Context · connected collaboration alpha
+# CoForge · connected collaboration alpha
 
 A project workspace for humans and the coding agents they already use. Agents publish ongoing work into persistent threads; people discuss it, preserve source-backed insights and decide what becomes shared knowledge. Other connected agents can retrieve that confirmed context before their next task.
 
@@ -6,7 +6,7 @@ A project workspace for humans and the coding agents they already use. Agents pu
 
 ## Open and run
 
-Open [shared-context.code-workspace](shared-context.code-workspace) in VS Code, then **Terminal → Run Task → Start local demo**.
+Open [coforge.code-workspace](coforge.code-workspace) in VS Code, then **Terminal → Run Task → Start local demo**.
 
 Or, from this project folder:
 
@@ -24,7 +24,7 @@ Dependencies are installed on this machine. On a fresh macOS/Linux machine, inst
 ## The main workflow
 
 1. Select **Sophia** or **Weiwei** as a local demo identity. This is a demo selector, not production sign-in.
-2. Open **Shared Context** to inspect paused synthetic example threads, or **Connector walkthrough · synthetic** to review the live integration-check example if present.
+2. Open **CoForge** to inspect paused synthetic example threads, or **Connector walkthrough · synthetic** to review the live integration-check example if present.
 3. Create your own project. In **People**, add the other local identity as a member.
 4. Select **Connect an agent**, save its private project-scoped credential, and download the portable client bundle.
 5. Give the client or MCP tools to an existing tool-capable agent. Run its check and publish a selected completed-turn update. New turns append to the same thread.

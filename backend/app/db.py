@@ -87,4 +87,5 @@ def initialize():
         columns = {r['name'] for r in db.execute('PRAGMA table_info(knowledge)').fetchall()}
         if 'revision' not in columns:
             db.execute('ALTER TABLE knowledge ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
+        db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")
         db.execute('PRAGMA user_version=3')

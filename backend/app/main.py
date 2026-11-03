@@ -15,7 +15,7 @@ async def lifespan(app):
     initialize()
     yield
 
-app = FastAPI(title='Shared Context — local alpha', lifespan=lifespan)
+app = FastAPI(title='CoForge — local alpha', lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost','testserver'])
 app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:5173','http://localhost:5173'], allow_methods=['GET','POST','PATCH','DELETE'], allow_headers=['Authorization','Content-Type'])
 app.include_router(collaboration_router)

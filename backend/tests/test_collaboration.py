@@ -69,7 +69,7 @@ def test_pause_revoke_membership_and_credential_secrecy(client):
     wid=workspace(client);client.post(f'/workspaces/{wid}/members',json={'user_id':'weiwei'})
     agent=connection(client,wid);auth={'Authorization':'Bearer '+agent['token']}
     listing=client.get(f'/workspaces/{wid}/connections',headers=WEIWEI)
-    assert 'token' not in listing.text and 'sc_agent_' not in listing.text
+    assert 'token' not in listing.text and 'cf_agent_' not in listing.text
     assert client.patch('/connections/'+agent['id'],headers=WEIWEI,json={'state':'revoked'}).status_code==403
     assert client.post('/agent/check',headers=auth).status_code==200
     assert client.get(f'/workspaces/{wid}/connections').json()[0]['sync_status']=='recent'
@@ -152,7 +152,7 @@ def test_client_bundle_is_portable_and_contains_no_credentials(client):
     result=client.get('/client/download')
     assert result.status_code==200 and result.headers['content-type']=='application/zip'
     with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
-        assert set(archive.namelist())=={'shared-context-client/context_agent.py','shared-context-client/context_mcp.py','shared-context-client/outbox.py','shared-context-client/README.txt','shared-context-client/example-update.txt'}
+        assert set(archive.namelist())=={'coforge-client/context_agent.py','coforge-client/context_mcp.py','coforge-client/outbox.py','coforge-client/README.txt','coforge-client/example-update.txt'}
         assert all(not name.startswith('/') and '..' not in name for name in archive.namelist())
         assert b'local-demo-token' not in b''.join(archive.read(name) for name in archive.namelist())
     agent=connection(client,workspace(client))

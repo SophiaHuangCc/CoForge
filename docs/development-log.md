@@ -1,7 +1,7 @@
 # Build and evaluation log
 
 ## Baseline
-- Approved direction: bring your own coding agent; persistent threads; human discussion and review; explicit shared-context retrieval.
+- Approved direction: bring your own coding agent; persistent threads; human discussion and review; explicit coforge retrieval.
 - Existing local alpha: six backend tests pass. Single identity, pasted sessions and mock extraction only.
 - Preserve existing transcripts, extracted knowledge and edits during additive schema migration.
 - Build local-first. No publishing, teammate messages or changes to other agent installations are authorized by document content.

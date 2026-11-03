@@ -25,14 +25,14 @@ def main():
     workspace=live['workspace_id']
     agent=request(f'/workspaces/{workspace}/connections','POST',{'name':'Claude Code protocol check · synthetic','provider':'Claude Code MCP compatibility check','read_context':False})
     try:
-        with tempfile.TemporaryDirectory(prefix='shared-context-claude-check-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='coforge-claude-check-') as temporary:
             config=Path(temporary)/'config';config.mkdir()
             environment={**os.environ,'CLAUDE_CONFIG_DIR':str(config),'CONTEXT_AGENT_TOKEN':agent['token'],'CONTEXT_API_URL':'http://127.0.0.1:8010'}
             version=subprocess.run([binary,'--version'],env=environment,cwd=temporary,capture_output=True,text=True,timeout=15)
             server={'type':'stdio','command':sys.executable,'args':[str(ROOT/'clients/context_mcp.py')],'env':{'CONTEXT_API_URL':'http://127.0.0.1:8010','CONTEXT_AGENT_TOKEN':'${CONTEXT_AGENT_TOKEN}'}}
-            added=subprocess.run([binary,'mcp','add-json','--scope','user','shared-context-check',json.dumps(server)],env=environment,cwd=temporary,capture_output=True,text=True,timeout=20)
+            added=subprocess.run([binary,'mcp','add-json','--scope','user','coforge-check',json.dumps(server)],env=environment,cwd=temporary,capture_output=True,text=True,timeout=20)
             if added.returncode:raise RuntimeError(added.stderr.replace(agent['token'],'[REDACTED]'))
-            checked=subprocess.run([binary,'mcp','get','shared-context-check'],env=environment,cwd=temporary,capture_output=True,text=True,timeout=30)
+            checked=subprocess.run([binary,'mcp','get','coforge-check'],env=environment,cwd=temporary,capture_output=True,text=True,timeout=30)
             output=(checked.stdout+'\n'+checked.stderr).replace(agent['token'],'[REDACTED]')
             connected=checked.returncode==0 and bool(re.search(r'^\s*Status:\s*(?:[✓✔]\s*)?Connected\s*$',output,re.M))
             result={'generated_at_utc':datetime.now(timezone.utc).isoformat(),'provider':version.stdout.strip(),'connected':connected,'configuration':'isolated temporary user scope; deleted after check','real_user_configuration_changed':False,'model_invoked':False,'credential_recorded':False,'note':'Protocol handshake/tool discovery only. Automatic turn publishing and a real model tool call are not established.'}
