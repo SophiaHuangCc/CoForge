@@ -11,7 +11,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from .auth import DEMO_USERS, Principal, authenticate, digest, human_tokens, membership, user
+from .auth import DEMO_USERS, Principal, authenticate, digest, human_tokens, membership, names, user
+from . import config
 from .db import connect
 
 router = APIRouter()
@@ -101,20 +102,28 @@ def demo_users():
 
 @router.post('/auth/demo-session')
 def demo_session(data: DemoInput):
-    # Deliberately local demo sign-in. Do not deploy this endpoint publicly.
+    # Deliberately local demo sign-in. Disabled on a hosted server.
+    if not config.demo_enabled():
+        raise HTTPException(404, 'Demo identities are not available on this server.')
     return {'user_id': data.user_id, 'name': DEMO_USERS[data.user_id], 'token': human_tokens()[data.user_id], 'mode': 'local-demo'}
 
 
 @router.get('/me')
 def me(uid=Depends(user)):
-    return {'id': uid, 'name': DEMO_USERS[uid], 'mode': 'local-demo'}
+    with connect() as db:
+        account = db.execute('SELECT name,email FROM users WHERE id=?', (uid,)).fetchone()
+    if account:
+        return {'id': uid, 'name': account['name'], 'email': account['email'], 'mode': 'account'}
+    return {'id': uid, 'name': DEMO_USERS.get(uid, uid), 'mode': 'local-demo'}
 
 
 @router.get('/workspaces/{wid}/members')
 def members(wid: str, uid=Depends(user)):
     with connect() as db:
         membership(db, wid, uid)
-        return [{**dict(r), 'name': DEMO_USERS.get(r['user_id'], r['user_id'])} for r in db.execute('SELECT user_id,role FROM memberships WHERE workspace_id=? ORDER BY role DESC,user_id', (wid,))]
+        rows = db.execute('SELECT user_id,role FROM memberships WHERE workspace_id=? ORDER BY role DESC,user_id', (wid,)).fetchall()
+        people = names(db, [r['user_id'] for r in rows])
+        return [{**dict(r), 'name': people[r['user_id']]} for r in rows]
 
 
 @router.post('/workspaces/{wid}/connections', status_code=201)

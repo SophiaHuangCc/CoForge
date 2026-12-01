@@ -98,7 +98,7 @@ def test_invalid_evidence_and_provider_failure_never_become_saved_answers(client
 
 def test_unconfigured_model_is_not_a_mock_answer(client):
     wid=workspace(client);exported(client,wid)
-    r=ask(client,wid);assert r.status_code==409 and 'Configure an answering model' in r.json()['detail']
+    r=ask(client,wid);assert r.status_code==409 and 'No AI model is available' in r.json()['detail']
     assert client.get(f'/workspaces/{wid}/questions').json()==[]
 
 

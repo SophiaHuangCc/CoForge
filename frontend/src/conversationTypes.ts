@@ -4,7 +4,7 @@ export type Conversation = {
   provider: string;
   owner_id: string;
   external_id: string | null;
-  source_kind: "local" | "export" | "example";
+  source_kind: "local" | "export" | "example" | "device";
   state: "watching" | "paused" | "snapshot" | "unavailable" | "detached";
   message_count: number;
   revision: number;
@@ -12,6 +12,9 @@ export type Conversation = {
   checked_at: string | null;
   error: string | null;
   created_at: string;
+  project?: string;
+  files_touched?: string;
+  last_activity_at?: string | null;
 };
 export type Message = {
   id?: string;
@@ -50,6 +53,7 @@ export type AnswerSettings = {
   model: string | null;
   key_storage: string;
   mode: string;
+  source?: "server" | "project" | null;
 };
 export type Citation = {
   source_id: string;
@@ -77,4 +81,86 @@ export type Question = {
   insufficient_evidence: boolean;
   coverage: string;
   created_at: string;
+};
+
+export type SummaryItem = {
+  text: string;
+  message: number;
+  message_id: string;
+  quote: string;
+  decided_by?: "human" | "assistant" | "agreed";
+  to?: string;
+  topic?: string;
+  why?: string;
+};
+export type Summary = {
+  kind: "ai" | "activity";
+  revision: number;
+  model: string | null;
+  error: string | null;
+  generated_at: string;
+  headline: string;
+  recap?: string;
+  status: "in_progress" | "done" | "blocked" | "exploring";
+  decisions: SummaryItem[];
+  changes: SummaryItem[];
+  open_questions: SummaryItem[];
+  handoffs: SummaryItem[];
+  next_steps: string[];
+  latest_request?: { text: string; message: number; message_id: string } | null;
+  latest_reply?: { text: string; message: number; message_id: string } | null;
+  coverage: { messages: number; omitted: number; unsupported_items_dropped?: number };
+};
+export type SummaryResponse = {
+  summary: Summary | null;
+  current_revision: number;
+  files_touched: string[];
+};
+type BriefRef = {
+  conversation_id: string;
+  title: string;
+  owner_id: string;
+  owner_name: string;
+  at: string;
+};
+export type BriefItem = BriefRef & SummaryItem;
+export type BriefPerson = {
+  user_id: string;
+  name: string;
+  conversations: (BriefRef & {
+    provider: string;
+    headline: string;
+    recap?: string;
+    status: Summary["status"];
+    summary_kind: Summary["kind"] | null;
+    decisions: number;
+    message_count: number;
+    changes: string[];
+    project: string;
+  })[];
+  commits: { sha: string; subject: string; author: string; committed_at: string; files: string[]; branch: string }[];
+  files: string[];
+};
+export type Brief = {
+  since: string;
+  generated_at: string;
+  last_seen_at: string | null;
+  ai: boolean;
+  me: string;
+  needs_you: BriefItem[];
+  people: BriefPerson[];
+  decisions: BriefItem[];
+  open_questions: BriefItem[];
+  counts: { conversations: number; commits: number; decisions: number; people: number };
+};
+export type Device = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  name: string;
+  folder: string;
+  created_at: string;
+  last_seen_at: string | null;
+  last_sync_at: string | null;
+  shared_conversations?: number;
 };

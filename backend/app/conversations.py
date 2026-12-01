@@ -7,12 +7,13 @@ import threading
 import uuid
 from pathlib import Path
 from typing import Literal
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from .auth import membership,user
+from .auth import membership,names,user
 from .db import connect
 from . import conversation_sources as sources
 from . import answering
+from . import config
 
 router=APIRouter()
 _SYNC_LOCK=threading.Lock()
@@ -20,6 +21,11 @@ _CONVERSATION_LOCKS={}
 
 
 def identifier():return str(uuid.uuid4())
+
+
+def server_disk_allowed():
+    # On a hosted server, "this computer" is the server: never let accounts browse its files.
+    if config.hosted():raise HTTPException(404,'Use Connect this computer to share chats from your own machine.')
 
 class Input(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
@@ -133,6 +139,7 @@ async def watch_conversations():
 
 @router.get('/workspaces/{wid}/local-conversations')
 def local_catalog(wid:str,refresh:bool=False,q:str=Query(default='',max_length=200),uid=Depends(user)):
+    server_disk_allowed()
     with connect() as db:membership(db,wid,uid)
     entries=sources.catalog(force=refresh)
     return {'items':[{k:v for k,v in e.items() if k!='path'} for e in entries if q.lower() in (e['title']+' '+e['project']+' '+e['external_id']).lower()],
@@ -141,6 +148,7 @@ def local_catalog(wid:str,refresh:bool=False,q:str=Query(default='',max_length=2
 
 @router.get('/workspaces/{wid}/local-conversations/{source_id}/preview')
 def preview(wid:str,source_id:str,offset:int=Query(default=0,ge=0),limit:int=Query(default=30,ge=1,le=100),uid=Depends(user)):
+    server_disk_allowed()
     with connect() as db:membership(db,wid,uid)
     try:
         entry=sources.find_source(source_id);messages=sources.read_source(entry)
@@ -152,6 +160,7 @@ def preview(wid:str,source_id:str,offset:int=Query(default=0,ge=0),limit:int=Que
 
 @router.post('/workspaces/{wid}/conversations/attach',status_code=201)
 def attach(wid:str,data:AttachInput,uid=Depends(user)):
+    server_disk_allowed()
     with connect() as db:membership(db,wid,uid)
     try:entry=sources.find_source(data.source_id);messages=sources.read_source(entry)
     except sources.SourceError as error:raise HTTPException(422,str(error)) from None
@@ -215,9 +224,9 @@ def refresh_conversation(cid:str,uid=Depends(user)):
 def change_conversation(cid:str,data:ChangeInput,uid=Depends(user)):
     with connect() as db:
         db.execute('BEGIN IMMEDIATE');row=access(db,cid,uid,manage=True)
-        if data.state=='watching' and row['source_kind']!='local':raise HTTPException(422,'An imported export is a snapshot. Attach a local conversation to watch for updates.')
+        if data.state=='watching' and row['source_kind'] not in ('local','device'):raise HTTPException(422,'An imported export is a snapshot. Attach a local conversation to watch for updates.')
         if data.state=='watching' and not db.execute('SELECT 1 FROM memberships WHERE workspace_id=? AND user_id=?',(row['workspace_id'],row['owner_id'])).fetchone():raise HTTPException(409,'The source owner must have project access before updates can resume.')
-        if data.title:db.execute('UPDATE conversations SET title=? WHERE id=?',(data.title,cid))
+        if data.title:db.execute('UPDATE conversations SET title=?,title_locked=1 WHERE id=?',(data.title,cid))
         if data.state:db.execute('UPDATE conversations SET state=?,error=NULL WHERE id=?',(data.state,cid))
         return public(db.execute('SELECT * FROM conversations WHERE id=?',(cid,)).fetchone())
 
@@ -227,8 +236,11 @@ def answering_status(wid:str,uid=Depends(user)):
     with connect() as db:
         membership(db,wid,uid);settings=db.execute('SELECT * FROM answering_settings WHERE workspace_id=?',(wid,)).fetchone()
     runtime=answering.runtime(wid,settings)
-    return {'configured':runtime is not None,'provider':settings['provider'] if settings else None,'model':settings['model'] if settings else None,
-            'key_storage':'Server memory only; re-enter after a server restart unless configured through server environment.','mode':'provider_api' if runtime else 'not_configured'}
+    server=not settings and runtime is not None
+    return {'configured':runtime is not None,'provider':runtime.provider if runtime else settings['provider'] if settings else None,
+            'model':runtime.model if runtime else settings['model'] if settings else None,'source':'server' if server else 'project' if settings else None,
+            'key_storage':'Configured by the server operator; no one in the project handles a key.' if server else 'Server memory only; re-enter after a server restart unless configured through server environment.',
+            'mode':'provider_api' if runtime else 'not_configured'}
 
 
 @router.post('/workspaces/{wid}/answering/models')
@@ -276,7 +288,7 @@ def question_history(wid:str,uid=Depends(user)):
 
 
 @router.post('/workspaces/{wid}/questions',status_code=201)
-def ask(wid:str,data:QuestionInput,uid=Depends(user)):
+def ask(wid:str,data:QuestionInput,request:Request,uid=Depends(user)):
     fingerprint=hashlib.sha256(json.dumps({'question':data.question,'scope':sorted(set(data.conversation_ids)),'previous':data.previous_question_id},sort_keys=True).encode()).hexdigest()
     with connect() as db:membership(db,wid,uid)
     lock=answering.ask_lock(wid)
@@ -295,8 +307,10 @@ def ask(wid:str,data:QuestionInput,uid=Depends(user)):
                 if not set(json.loads(old['scope'])).issubset(visible):raise HTTPException(404,'An answer source is no longer shared.')
                 return serialize_question(old)
             settings=db.execute('SELECT * FROM answering_settings WHERE workspace_id=?',(wid,)).fetchone()
-            runtime=answering.runtime(wid,settings)
-            if not runtime:raise HTTPException(409,'Configure an answering model in Model settings. A conversation connection does not provide model access.')
+            try:personal=answering.personal_runtime(request)
+            except answering.ProviderError as failure:raise HTTPException(failure.status,failure.message) from None
+            runtime=personal or answering.runtime(wid,settings)
+            if not runtime:raise HTTPException(409,'No AI model is available. Add your own Claude API key under AI summaries (only you pay, per question), or ask the project owner to set one in Model settings.')
             history=[];previous_question=''
             if data.previous_question_id:
                 previous=db.execute('SELECT * FROM questions WHERE id=? AND workspace_id=?',(data.previous_question_id,wid)).fetchone()
@@ -315,9 +329,10 @@ def ask(wid:str,data:QuestionInput,uid=Depends(user)):
                 AND c.id IN ({placeholders}) AND m.active=1 ORDER BY c.created_at,m.ordinal LIMIT 20000''',(wid,*selected)).fetchall()
             still_visible={r['id']:r for r in db.execute("SELECT * FROM conversations WHERE workspace_id=? AND state!='detached'",(wid,))}
             if not set(selected).issubset(still_visible):raise HTTPException(409,'Conversation sharing changed. Select the available sources again.')
+        with connect() as db:people=names(db,[r['owner_id'] for r in rows])
         excerpts=answering.retrieve(rows,data.question,previous_question)
         if not excerpts:raise HTTPException(409,'No supported messages are available in the selected conversations.')
-        try:result=answering.answer(runtime,data.question,excerpts,history)
+        try:result=answering.answer(runtime,data.question,excerpts,history,people)
         except answering.ProviderError as error:raise HTTPException(error.status,error.message) from None
         stale=[r['title'] for cid,r in still_visible.items() if cid in selected and r['state'] in ('paused','unavailable')]
         coverage=f"Used {len(excerpts)} excerpts from {len({s['conversation_id'] for s in excerpts})} conversations; {len(rows)} visible messages considered. Selected excerpts may omit relevant context."

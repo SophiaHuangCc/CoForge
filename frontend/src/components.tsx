@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { initials } from "./api";
 
 export function Dialog({
   title,
@@ -89,12 +90,14 @@ export function Dialog({
   );
 }
 export function Avatar({ id }: { id: string }) {
+  // A stable two-tone choice per person, so teammates are easy to tell apart.
+  const mint =
+    id === "weiwei" ||
+    (id !== "sophia" &&
+      [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 1);
   return (
-    <span
-      aria-hidden="true"
-      className={"avatar " + (id === "weiwei" ? "mint" : "")}
-    >
-      {id === "weiwei" ? "WW" : "SH"}
+    <span aria-hidden="true" className={"avatar " + (mint ? "mint" : "")}>
+      {initials(id)}
     </span>
   );
 }

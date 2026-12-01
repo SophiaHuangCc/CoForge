@@ -39,6 +39,26 @@ def visible_text(content):
                  if isinstance(block, dict) and block.get('type') in ('text','input_text','output_text') and isinstance(block.get('text'), str)))
 
 
+INJECTED_PREFIXES = (
+    '<environment_context>', '<user_instructions>', '# AGENTS.md instructions', '<permissions instructions>',
+    '<turn_aborted>', '<user_shell_command>', '<command-name>', '<command-message>', '<local-command-stdout>',
+    '<local-command-stderr>', 'Caveat: The messages below were generated', '<collaboration_mode>', '<INSTRUCTIONS>',
+    '[Request interrupted by user',
+)
+
+
+EDITOR_TAGS = re.compile(r'<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder)>.*?</\1>\s*', re.S)
+
+
+def injected(text):
+    """Context a coding tool injected on the developer's behalf, not text they typed."""
+    stripped = text.strip()
+    if stripped.startswith(INJECTED_PREFIXES):
+        return True
+    match = re.match(r'^<([A-Za-z_][\w -]*)>', stripped)
+    return bool(match and stripped.endswith(f'</{match.group(1)}>'))
+
+
 def parse_records(records, provider):
     messages = {}
     for index, record in enumerate(records):
@@ -46,6 +66,15 @@ def parse_records(records, provider):
             continue
         if provider == 'codex':
             payload = record.get('payload', {})
+            if record.get('type') == 'event_msg' and isinstance(payload, dict) and payload.get('type') == 'thread_rolled_back':
+                # An edited message replaces the last N turns; drop them.
+                turns = int(payload.get('num_turns') or 0)
+                ordered = list(messages.values())
+                starts = [i for i, m in enumerate(ordered) if m['role'] == 'user']
+                if turns > 0 and starts:
+                    ordered = ordered[:starts[-turns]] if turns <= len(starts) else []
+                    messages = {m['external_id']: m for m in ordered}
+                continue
             if record.get('type') != 'response_item' or not isinstance(payload, dict) or payload.get('type') != 'message':
                 continue
             if payload.get('channel') == 'analysis':
@@ -54,7 +83,7 @@ def parse_records(records, provider):
             text = visible_text(payload.get('content'))
             external_id = payload.get('id') or f"record-{record.get('ordinal', index)}"
         else:
-            if record.get('isSidechain') or record.get('isMeta') or record.get('type') not in ('user','assistant'):
+            if record.get('isSidechain') or record.get('isMeta') or record.get('isCompactSummary') or record.get('type') not in ('user','assistant'):
                 continue
             payload = record.get('message', {})
             if not isinstance(payload, dict):
@@ -63,6 +92,10 @@ def parse_records(records, provider):
             text = visible_text(payload.get('content'))
             external_id = record.get('uuid') or f'record-{index}'
         if role not in ('user','assistant') or not text.strip():
+            continue
+        if role == 'user':
+            text = EDITOR_TAGS.sub('', text)
+        if role == 'user' and (not text.strip() or injected(text)):
             continue
         # A repeated ID represents a newer persisted version, not another message.
         messages[str(external_id)] = {'external_id':str(external_id), 'role':role, 'content':text,

@@ -78,6 +78,45 @@ def initialize():
           insufficient_evidence INTEGER NOT NULL,coverage TEXT NOT NULL,
           created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
           UNIQUE(workspace_id,request_id));
+        CREATE TABLE IF NOT EXISTS users(
+          id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS user_sessions(
+          token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),expires_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS invites(
+          id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+          created_by TEXT NOT NULL,expires_at TEXT NOT NULL,revoked_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS pairing_codes(
+          code_hash TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,
+          expires_at TEXT NOT NULL,used_at TEXT,api_base TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS devices(
+          id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,
+          name TEXT NOT NULL,folder TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          last_seen_at TEXT,last_sync_at TEXT,revoked_at TEXT);
+        CREATE TABLE IF NOT EXISTS conversation_summaries(
+          conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),revision INTEGER NOT NULL,
+          kind TEXT NOT NULL,data TEXT NOT NULL,model TEXT,error TEXT,
+          generated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS commits(
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id),sha TEXT NOT NULL,user_id TEXT NOT NULL,
+          author TEXT NOT NULL,subject TEXT NOT NULL,committed_at TEXT NOT NULL,files TEXT NOT NULL,
+          branch TEXT NOT NULL DEFAULT '',
+          received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          PRIMARY KEY(workspace_id,sha));
+        CREATE TABLE IF NOT EXISTS workspace_visits(
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,seen_at TEXT NOT NULL,
+          PRIMARY KEY(workspace_id,user_id));
+        CREATE TABLE IF NOT EXISTS held_chats(
+          device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,
+          provider TEXT NOT NULL,external_id TEXT NOT NULL,title TEXT NOT NULL,message_count INTEGER NOT NULL,
+          decision TEXT,updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          PRIMARY KEY(device_id,provider,external_id));
+        CREATE INDEX IF NOT EXISTS commits_workspace ON commits(workspace_id,committed_at);
+        CREATE INDEX IF NOT EXISTS devices_workspace ON devices(workspace_id,user_id);
         CREATE INDEX IF NOT EXISTS conversations_workspace ON conversations(workspace_id,state);
         CREATE INDEX IF NOT EXISTS conversation_messages_source ON conversation_messages(conversation_id,active,ordinal);
         CREATE INDEX IF NOT EXISTS questions_workspace ON questions(workspace_id,created_at);
@@ -112,4 +151,12 @@ def initialize():
         if 'revision' not in columns:
             db.execute('ALTER TABLE knowledge ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
         db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")
-        db.execute('PRAGMA user_version=4')
+        # v5: device-synced conversations carry metadata (folder, files changed).
+        columns = {r['name'] for r in db.execute('PRAGMA table_info(conversations)').fetchall()}
+        for name, ddl in (('device_id', 'TEXT'), ('project', "TEXT NOT NULL DEFAULT ''"),
+                          ('files_touched', "TEXT NOT NULL DEFAULT '[]'"), ('last_activity_at', 'TEXT'),
+                          ('title_locked', 'INTEGER NOT NULL DEFAULT 0')):
+            if name not in columns:
+                db.execute(f'ALTER TABLE conversations ADD COLUMN {name} {ddl}')
+        db.execute('CREATE INDEX IF NOT EXISTS conversations_device ON conversations(workspace_id,device_id,external_id)')
+        db.execute('PRAGMA user_version=5')

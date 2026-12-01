@@ -21,8 +21,21 @@ import {
   ExternalLink,
   Pause,
   Play,
+  Newspaper,
+  Laptop,
+  LogOut,
+  UserPlus,
+  Copy,
 } from "lucide-react";
-import { api, json, person, time } from "./api";
+import { api, getToken, json, person, personalHeaders, personalKey, registerPeople, setToken, time } from "./api";
+import AuthScreen, { inviteCode } from "./AuthScreen";
+import Brief from "./Brief";
+import ConnectDialog from "./ConnectDialog";
+import Markdown from "./Markdown";
+import SummaryPanel from "./SummaryPanel";
+import HeldChats from "./HeldChats";
+import SummariesDialog from "./SummariesDialog";
+import TutorialDialog, { TourCard, markStep, useTour } from "./Tutorial";
 import { Avatar, Dialog } from "./components";
 import type { Person, Workspace, Member } from "./types";
 import type {
@@ -37,9 +50,10 @@ import type {
 } from "./conversationTypes";
 import "./style.css";
 import "./consultation.css";
+import "./coforge.css";
 
-type View = "conversations" | "ask" | "people";
-type Modal = "attach" | "model" | "project" | null;
+type View = "brief" | "conversations" | "ask" | "people";
+type Modal = "attach" | "model" | "project" | "connect" | "summaries" | "tour" | null;
 const emptySettings: AnswerSettings = {
   configured: false,
   provider: null,
@@ -56,7 +70,10 @@ const prompts = [
 
 function State({ conversation }: { conversation: Conversation }) {
   const label = {
-    watching: "Watching local updates",
+    watching:
+      conversation.source_kind === "device"
+        ? "Syncing from " + person(conversation.owner_id).split(" ")[0] + "’s computer"
+        : "Watching local updates",
     snapshot: "Snapshot",
     paused: "Updates paused",
     unavailable: "Source unavailable",
@@ -77,7 +94,10 @@ function MessageCard({
   provider: string;
 }) {
   return (
-    <article className={"message-card " + message.role}>
+    <article
+      className={"message-card " + message.role}
+      id={message.ordinal ? `message-${message.ordinal}` : undefined}
+    >
       <div className="row between">
         <span className="message-role">
           {message.role === "user"
@@ -91,7 +111,7 @@ function MessageCard({
         </span>
         <small>{message.timestamp ? time(message.timestamp) : ""}</small>
       </div>
-      <pre>{message.content}</pre>
+      <Markdown text={message.content} />
     </article>
   );
 }
@@ -102,7 +122,13 @@ export default function App() {
     [identityBusy, setIdentityBusy] = useState(false);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]),
     [wid, setWid] = useState(""),
-    [view, setView] = useState<View>("conversations");
+    [view, setView] = useState<View>("brief");
+  const [mode, setMode] = useState<{ mode: string; demo: boolean }>({
+    mode: "local",
+    demo: true,
+  });
+  const [jumpTo, setJumpTo] = useState<number | null>(null),
+    [inviteLink, setInviteLink] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]),
     [members, setMembers] = useState<Member[]>([]),
     [settings, setSettings] = useState<AnswerSettings>(emptySettings),
@@ -153,7 +179,25 @@ export default function App() {
   const generation = useRef(0),
     answerEnd = useRef<HTMLDivElement>(null);
   const workspace = workspaces.find((w) => w.id === wid),
-    isOwner = members.some((m) => m.user_id === me?.id && m.role === "owner");
+    isOwner = members.some((m) => m.user_id === me?.id && m.role === "owner"),
+    demoIdentity = mode.demo && (me?.id === "sophia" || me?.id === "weiwei"),
+    hosted = mode.mode === "hosted";
+  const tour = useTour(
+    me?.id || "",
+    wid,
+    workspaces.some((w) => w.id.startsWith("sample-")),
+    workspaces.some((w) => !w.id.startsWith("sample-")),
+  );
+  // Open the guide once for a new account, or whenever the link has ?tutorial.
+  useEffect(() => {
+    if (!me || boot) return;
+    const seen = `coforge-tour-opened-${me.id}`;
+    const asked = new URLSearchParams(window.location.search).has("tutorial");
+    if (asked || (!localStorage.getItem(seen) && tour.count === 0)) {
+      localStorage.setItem(seen, "1");
+      setModal("tour");
+    }
+  }, [me?.id, boot]);
   const fail = (e: unknown) =>
     setError(
       e instanceof Error ? e.message : "Something went wrong. Please retry.",
@@ -167,13 +211,16 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!sessionStorage.getItem("context-token")) {
+    void api<{ mode: string; demo: boolean }>("/auth/config")
+      .then(setMode)
+      .catch(() => undefined);
+    if (!getToken()) {
       setBoot(false);
       return;
     }
     void api<Person>("/me")
       .then(setMe)
-      .catch(() => sessionStorage.removeItem("context-token"))
+      .catch(() => setToken(null))
       .finally(() => setBoot(false));
   }, []);
   useEffect(() => {
@@ -186,17 +233,36 @@ export default function App() {
     setDetail(null);
     setCid(null);
     setWorkspaces([]);
-    void api<Workspace[]>("/workspaces")
-      .then((rows) => {
-        if (live) {
-          setWorkspaces(rows);
-          setWid(
-            rows.find((w) => w.id === "demo-workspace")?.id ||
-              rows[0]?.id ||
-              "",
-          );
-        }
-      })
+    const code = inviteCode();
+    const joined = code
+      ? api<{ workspace_id: string; workspace_name: string }>(
+          `/invites/${encodeURIComponent(code)}/accept`,
+          { method: "POST" },
+        )
+          .then((r) => {
+            window.history.replaceState(null, "", window.location.pathname);
+            setNotice(`You joined ${r.workspace_name}. Connect this computer to share your own chats.`);
+            return r.workspace_id;
+          })
+          .catch((e) => {
+            fail(e);
+            return "";
+          })
+      : Promise.resolve("");
+    void joined
+      .then((joinedId) =>
+        api<Workspace[]>("/workspaces").then((rows) => {
+          if (live) {
+            setWorkspaces(rows);
+            setWid(
+              (joinedId && rows.find((w) => w.id === joinedId)?.id) ||
+                rows.find((w) => w.id === "demo-workspace")?.id ||
+                rows[0]?.id ||
+                "",
+            );
+          }
+        }),
+      )
       .catch(fail);
     return () => {
       live = false;
@@ -234,6 +300,7 @@ export default function App() {
           )
         : null;
       if (current !== generation.current) return;
+      registerPeople(m);
       setConversations(c);
       setMembers(m);
       setSettings(s);
@@ -266,6 +333,16 @@ export default function App() {
       generation.current++;
     };
   }, [wid, me?.id, cid, offset]);
+  useEffect(() => {
+    if (!jumpTo || !detail) return;
+    const el = document.getElementById(`message-${jumpTo}`);
+    if (el) {
+      el.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      el.classList.add("highlight");
+      setTimeout(() => el.classList.remove("highlight"), 2500);
+      setJumpTo(null);
+    }
+  }, [jumpTo, detail]);
   async function login(id: string) {
     setIdentityBusy(true);
     setError("");
@@ -274,7 +351,7 @@ export default function App() {
         "/auth/demo-session",
         json("POST", { user_id: id }),
       );
-      sessionStorage.setItem("context-token", data.token);
+      setToken(data.token);
       setMe({ id: data.user_id, name: data.name });
       setModal(null);
       setSourceCitation(null);
@@ -286,6 +363,37 @@ export default function App() {
     } finally {
       setIdentityBusy(false);
     }
+  }
+  async function signOut() {
+    try {
+      if (!demoIdentity) await api("/auth/logout", { method: "POST" });
+    } catch {
+      /* the token is discarded either way */
+    }
+    setToken(null);
+    setMe(null);
+    setWorkspaces([]);
+    setWid("");
+  }
+  async function createInvite() {
+    setBusy(true);
+    try {
+      const data = await api<{ code: string }>(`/workspaces/${wid}/invites`, { method: "POST" });
+      setInviteLink(`${window.location.origin}/?join=${encodeURIComponent(data.code)}`);
+      if (me) markStep(me.id, "invite");
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function openConversation(id: string, ordinal?: number) {
+    setView("conversations");
+    setCid(id);
+    setDetail(null);
+    setOffset(ordinal ? Math.floor((ordinal - 1) / 40) * 40 : 0);
+    setJumpTo(ordinal || null);
+    if (ordinal && me) markStep(me.id, "source");
   }
   async function loadCatalog(force = false) {
     setCatalogLoading(true);
@@ -307,9 +415,9 @@ export default function App() {
     setShareConsent(false);
     setAttachTitle("");
     setExportJSON("");
-    setAttachmentMode("local");
+    setAttachmentMode(hosted ? "export" : "local");
     setModal("attach");
-    void loadCatalog();
+    if (!hosted) void loadCatalog();
   }
   async function previewSource(source: LocalSource, page = 0) {
     setPreviewLoading(true);
@@ -429,15 +537,16 @@ export default function App() {
     setView("ask");
     setCid(null);
     try {
-      const data = await api<Question>(
-        `/workspaces/${wid}/questions`,
-        json("POST", {
+      const data = await api<Question>(`/workspaces/${wid}/questions`, {
+        headers: personalHeaders(),
+        ...json("POST", {
           question: text,
           conversation_ids: selected === "all" ? [] : [selected],
           previous_question_id: followup,
           request_id: requestID,
         }),
-      );
+      });
+      if (me) markStep(me.id, "ask");
       if (projectScope.current !== target) return;
       pendingRequest.current = null;
       setQuestions((old) => [data, ...old.filter((q) => q.id !== data.id)]);
@@ -506,6 +615,20 @@ export default function App() {
       setBusy(false);
     }
   }
+  async function createSample() {
+    setBusy(true);
+    try {
+      const w = await api<Workspace>("/workspaces/sample", { method: "POST" });
+      setWorkspaces((old) => [...old, w]);
+      setWid(w.id);
+      setView("brief");
+      setNotice("Sample project created. Its teammates are fictional, so you can explore every screen on your own.");
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -539,58 +662,7 @@ export default function App() {
       </div>
     );
   if (!me)
-    return (
-      <div className="login-screen">
-        <div className="login-card">
-          <div className="brand">
-            <span className="brand-icon">
-              <Layers size={24} />
-            </span>
-            Co<span>Forge</span>
-          </div>
-          <div className="eyebrow">
-            YOUR CONVERSATIONS, SHARED UNDERSTANDING
-          </div>
-          <h1>
-            Keep your tools.
-            <br />
-            Bring your team into context.
-          </h1>
-          <p>
-            Attach specific coding conversations. Ask questions across them,
-            with answers that point back to the original messages.
-          </p>
-          <div className="demo-notice">
-            <ShieldCheck size={18} />
-            <div>
-              <strong>Local collaboration demo</strong>
-              <p>
-                Choose an identity to explore the same project as two teammates.
-                Real account sign-in is not configured.
-              </p>
-            </div>
-          </div>
-          {error && (
-            <p role="alert" className="error-text">
-              {error}
-            </p>
-          )}
-          <div className="identity-options">
-            {["sophia", "weiwei"].map((id) => (
-              <button
-                key={id}
-                disabled={identityBusy}
-                onClick={() => void login(id)}
-              >
-                <Avatar id={id} />
-                <span>Continue as {person(id)}</span>
-                <ArrowRight size={17} />
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
+    return <AuthScreen onSignedIn={(p) => setMe(p)} />;
   return (
     <div className="shell consult-shell">
       <aside className="sidebar">
@@ -634,6 +706,7 @@ export default function App() {
         <nav>
           {(
             [
+              { id: "brief", label: "Team brief", icon: Newspaper },
               { id: "conversations", label: "Conversations", icon: BookOpen },
               { id: "ask", label: "Ask CoForge", icon: Sparkles },
               { id: "people", label: "People", icon: Users },
@@ -654,6 +727,12 @@ export default function App() {
           ))}
         </nav>
         <div className="nav-caption">PROJECT</div>
+        {wid && (
+          <button className="nav" onClick={() => setModal("connect")}>
+            <Laptop size={18} />
+            Connect this computer
+          </button>
+        )}
         <button
           className="nav"
           onClick={() => {
@@ -666,6 +745,12 @@ export default function App() {
           <Plus size={18} />
           New project
         </button>
+        {wid && (
+          <button className="nav" onClick={() => setModal("summaries")}>
+            <Sparkles size={18} />
+            AI summaries
+          </button>
+        )}
         {wid && isOwner && (
           <button className="nav" onClick={openModel}>
             <Settings2 size={18} />
@@ -673,29 +758,38 @@ export default function App() {
           </button>
         )}
         <div className="sidebar-bottom">
+          {me && <TourCard count={tour.count} total={tour.total} onOpen={() => setModal("tour")} />}
           <div className="alpha-card">
             <span className="live-dot" /> KEEP THE ORIGINAL THREAD
             <p>
-              Your conversations stay yours.
+              Only chats from folders you connect are shared.
               <br />
-              Your team can ask about shared work.
+              Summaries link back to the exact message.
             </p>
-            <small>Local alpha · source-backed answers</small>
+            <small>{hosted ? "Team server" : "Local server"} · source-backed summaries</small>
           </div>
           <div className="profile">
             <Avatar id={me.id} />
             <div>
               <strong>{me.name}</strong>
-              <label htmlFor="identity">LOCAL DEMO IDENTITY</label>
-              <select
-                id="identity"
-                value={me.id}
-                disabled={identityBusy || asking}
-                onChange={(e) => void login(e.target.value)}
-              >
-                <option value="sophia">Sophia Huang</option>
-                <option value="weiwei">Weiwei Wu</option>
-              </select>
+              {demoIdentity ? (
+                <>
+                  <label htmlFor="identity">LOCAL DEMO IDENTITY</label>
+                  <select
+                    id="identity"
+                    value={me.id}
+                    disabled={identityBusy || asking}
+                    onChange={(e) => void login(e.target.value)}
+                  >
+                    <option value="sophia">Sophia Huang</option>
+                    <option value="weiwei">Weiwei Wu</option>
+                  </select>
+                </>
+              ) : (
+                <button className="text-button" onClick={() => void signOut()}>
+                  <LogOut size={13} /> Sign out
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -714,7 +808,7 @@ export default function App() {
             )}
           </div>
           <div className="row">
-            <span className="alpha-pill">CoForge · local alpha</span>
+            <span className="alpha-pill">{hosted ? "CoForge" : "CoForge · local"}</span>
             <button
               className="icon-button"
               aria-label="Refresh project"
@@ -755,16 +849,38 @@ export default function App() {
               <Layers size={36} />
               <h2>A project for your team’s conversations.</h2>
               <p>
-                Create a project, attach a conversation, and let teammates ask
-                about the work without changing its original thread.
+                Create a project, connect your computer, and invite your
+                teammate. Or try a sample project to see a filled-in Team
+                brief first.
               </p>
-              <button className="primary" onClick={() => setModal("project")}>
-                <Plus size={16} />
-                Create project
-              </button>
+              <div className="row">
+                <button className="primary" onClick={() => setModal("project")}>
+                  <Plus size={16} />
+                  Create project
+                </button>
+                <button className="secondary" disabled={busy} onClick={() => void createSample()}>
+                  <Sparkles size={16} />
+                  Try a sample project
+                </button>
+              </div>
             </div>
           ) : (
             <>
+              {view === "brief" && (
+                <Brief
+                  wid={wid}
+                  me={me.id}
+                  hasSources={conversations.length > 0}
+                  sample={wid.startsWith("sample-")}
+                  onSample={() => void createSample()}
+                  onOpen={openConversation}
+                  onConnect={() => setModal("connect")}
+                  onInvite={() => {
+                    setView("people");
+                    void createInvite();
+                  }}
+                />
+              )}
               {view === "conversations" && !cid && (
                 <>
                   <div className="heading">
@@ -776,15 +892,22 @@ export default function App() {
                         understanding.
                       </h1>
                       <p>
-                        Attach the threads you choose. Your teammates can
-                        explore the context and ask questions without entering
-                        the original conversation.
+                        Chats appear here on their own once you connect your
+                        computer, and keep updating as you keep working in
+                        them. Teammates can read them and ask questions without
+                        entering the original conversation.
                       </p>
                     </div>
-                    <button className="primary" onClick={openAttach}>
-                      <Plus size={16} />
-                      Attach conversation
-                    </button>
+                    <div className="row">
+                      <button className="secondary" onClick={openAttach}>
+                        <Plus size={16} />
+                        Add one manually
+                      </button>
+                      <button className="primary" onClick={() => setModal("connect")}>
+                        <Laptop size={16} />
+                        Connect this computer
+                      </button>
+                    </div>
                   </div>
                   <div className="consult-stats">
                     <div>
@@ -822,6 +945,7 @@ export default function App() {
                       <ArrowRight size={15} />
                     </button>
                   </div>
+                  {!wid.startsWith("sample-") && <HeldChats wid={wid} onShared={() => void refresh()} />}
                   <div className="toolbar">
                     <h2>Attached conversations</h2>
                     <span className="subtle">
@@ -845,17 +969,25 @@ export default function App() {
                       <h2>
                         {conversations.length
                           ? "No matching conversations"
-                          : "Choose a conversation to share."}
+                          : "No chats shared yet."}
                       </h2>
                       <p>
                         {conversations.length
                           ? "Try another search."
-                          : "Browse local Codex and Claude threads, preview the messages, then attach one to this project. Nothing is shared until you choose it."}
+                          : "Connect this computer once: run one command in your repo folder, and your Codex and Claude Code chats for that repo show up here and stay up to date as you keep chatting. No files to find or upload."}
                       </p>
-                      <button className="primary" onClick={openAttach}>
-                        <Plus size={15} />
-                        Attach conversation
-                      </button>
+                      {!conversations.length && (
+                        <div className="row">
+                          <button className="primary" onClick={() => setModal("connect")}>
+                            <Laptop size={15} />
+                            Connect this computer
+                          </button>
+                          <button className="secondary" disabled={busy} onClick={() => void createSample()}>
+                            <Sparkles size={15} />
+                            Try a sample project
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="conversation-grid">
@@ -972,7 +1104,9 @@ export default function App() {
                       <div className="source-toolbar">
                         <div>
                           <strong>
-                            {detail.state === "watching"
+                            {detail.state === "watching" && detail.source_kind === "device"
+                              ? `Synced from ${person(detail.owner_id)}’s computer as they work.`
+                              : detail.state === "watching"
                               ? "This exact local conversation is being watched."
                               : detail.state === "snapshot"
                                 ? "This is an imported snapshot."
@@ -1020,6 +1154,15 @@ export default function App() {
                           </div>
                         )}
                       </div>
+                      <SummaryPanel
+                        cid={detail.id}
+                        revision={detail.revision}
+                        onSetup={() => setModal("summaries")}
+                        onJump={(n) => {
+                          setOffset(Math.floor((n - 1) / 40) * 40);
+                          setJumpTo(n);
+                        }}
+                      />
                       <div className="coverage-note">
                         <ShieldCheck size={16} />
                         <span>
@@ -1091,7 +1234,7 @@ export default function App() {
                   <div
                     className={
                       "answer-model-status " +
-                      (settings.configured ? "ready" : "")
+                      (settings.configured || personalKey().key ? "ready" : "")
                     }
                   >
                     <span className="model-status-icon">
@@ -1099,26 +1242,33 @@ export default function App() {
                     </span>
                     <div>
                       <strong>
-                        {settings.configured
-                          ? `${settings.provider === "openai" ? "OpenAI" : "Anthropic"} · ${settings.model}`
-                          : "Choose an answering model"}
+                        {personalKey().key
+                          ? `Your API key · ${personalKey().model}`
+                          : settings.configured
+                            ? `${settings.provider === "openai" ? "OpenAI" : "Anthropic"} · ${settings.model}`
+                            : "No answering model yet"}
                       </strong>
                       <p>
-                        {settings.configured
-                          ? "Questions use selected excerpts from the conversations you choose. Answers are visible to project members."
-                          : "Attaching a conversation shares source content. Answering questions also requires a separately configured model."}
+                        {personalKey().key
+                          ? "Your questions are paid with the key saved in this browser. Answers are visible to project members."
+                          : settings.configured
+                            ? "Questions use selected excerpts from the conversations you choose. Answers are visible to project members."
+                            : "Answering needs a model. Add your own Claude key (you pay only for your questions), or the project owner configures one."}
                       </p>
                     </div>
-                    {!settings.configured && isOwner && (
-                      <button className="secondary" onClick={openModel}>
-                        Configure model
-                        <ArrowRight size={14} />
-                      </button>
-                    )}
-                    {!settings.configured && !isOwner && (
-                      <span className="subtle">
-                        Ask the project owner to configure a model.
-                      </span>
+                    {!settings.configured && !personalKey().key && (
+                      <div className="row">
+                        {isOwner && (
+                          <button className="secondary" onClick={openModel}>
+                            Configure model
+                            <ArrowRight size={14} />
+                          </button>
+                        )}
+                        <button className="secondary" onClick={() => setModal("summaries")}>
+                          Use my own key
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="ask-layout">
@@ -1167,7 +1317,7 @@ export default function App() {
                             disabled={
                               asking ||
                               !question.trim() ||
-                              !settings.configured ||
+                              !(settings.configured || personalKey().key) ||
                               !conversations.length
                             }
                           >
@@ -1373,15 +1523,29 @@ export default function App() {
                       </p>
                     </div>
                   </div>
-                  <div className="demo-notice">
-                    <Users size={19} />
+                  <div className="invite-card">
+                    <UserPlus size={19} />
                     <div>
-                      <strong>Local demonstration identities</strong>
+                      <strong>Invite a teammate</strong>
                       <p>
-                        Switch identities to try asking as your teammate. This
-                        server runs on this computer; hosted accounts and remote
-                        device connectors are separate future work.
+                        Send them a link. They create an account, join this project, and connect their own computer.
+                        Links work for 7 days.
                       </p>
+                      {inviteLink ? (
+                        <div className="command-box">
+                          <code aria-label="Invite link">{inviteLink}</code>
+                          <button
+                            className="secondary"
+                            onClick={() => void navigator.clipboard?.writeText(inviteLink).then(() => setNotice("Invite link copied."))}
+                          >
+                            <Copy size={14} /> Copy
+                          </button>
+                        </div>
+                      ) : (
+                        <button className="primary" disabled={busy} onClick={() => void createInvite()}>
+                          <UserPlus size={15} /> Create invite link
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="people-list">
@@ -1420,6 +1584,7 @@ export default function App() {
                     ))}
                   </div>
                   {isOwner &&
+                    demoIdentity &&
                     ["sophia", "weiwei"]
                       .filter((id) => !members.some((m) => m.user_id === id))
                       .map((id) => (
@@ -1453,25 +1618,98 @@ export default function App() {
           <footer>
             <span>CoForge · your conversations, shared understanding</span>
             <span>
-              Local alpha · {conversations.length} attached conversations
+              {hosted ? "Team server" : "Local server"} · {conversations.length} shared conversations
             </span>
           </footer>
         </div>
       </main>
 
+      {modal === "connect" && wid && (
+        <ConnectDialog
+          wid={wid}
+          me={me.id}
+          onClose={() => setModal(null)}
+          onConnected={() => void refresh()}
+        />
+      )}
+      {modal === "summaries" && me && (
+        <SummariesDialog
+          uid={me.id}
+          serverModel={settings.configured ? settings.model : null}
+          onClose={() => setModal(null)}
+          onConnect={() => setModal("connect")}
+        />
+      )}
+      {modal === "tour" && me && (
+        <TutorialDialog
+          done={tour.done}
+          onClose={() => setModal(null)}
+          actions={{
+            sample: () => {
+              const existing = workspaces.find((w) => w.id.startsWith("sample-"));
+              if (existing) {
+                setWid(existing.id);
+                setView("brief");
+              } else void createSample();
+            },
+            brief: () => {
+              setCid(null);
+              setView("brief");
+            },
+            ask: () => {
+              setCid(null);
+              setView("ask");
+            },
+            project: () => {
+              setProjectName("");
+              setProjectDescription("");
+              setModal("project");
+            },
+            connect: () => {
+              const real = workspaces.find((w) => !w.id.startsWith("sample-"));
+              if (wid.startsWith("sample-") && real) setWid(real.id);
+              if (!real) setNotice("Create your own project first, then connect this computer to it.");
+              else setModal("connect");
+            },
+            summaries: () => setModal("summaries"),
+            invite: () => {
+              const real = workspaces.find((w) => !w.id.startsWith("sample-"));
+              if (!real) {
+                setNotice("Create your own project first, then invite your teammate to it.");
+                return;
+              }
+              if (wid !== real.id && wid.startsWith("sample-")) setWid(real.id);
+              setView("people");
+              setCid(null);
+            },
+          }}
+        />
+      )}
       {modal === "attach" && (
         <Dialog
-          title="Attach a specific conversation"
+          title="Add a conversation manually"
           wide
           onClose={() => {
             if (!busy) closeModal();
           }}
         >
           <p>
-            Choose the actual conversation you want your project to consult. A
-            credential or agent connection alone does not attach its history.
+            {hosted
+              ? "Most people never need this: Connect this computer shares chats automatically and keeps them updated. Use this only to import a one-off JSON export (for example from a tool CoForge does not read)."
+              : "Choose the actual conversation you want your project to consult. For automatic sharing from any computer, use Connect this computer."}
           </p>
           <div className="attach-tabs">
+            {hosted ? (
+              <button
+                onClick={() => {
+                  closeModal();
+                  setModal("connect");
+                }}
+              >
+                <Laptop size={15} />
+                Connect this computer
+              </button>
+            ) : (
             <button
               className={attachmentMode === "local" ? "selected" : ""}
               onClick={() => {
@@ -1482,6 +1720,7 @@ export default function App() {
               <Code2 size={15} />
               From this computer
             </button>
+            )}
             <button
               className={attachmentMode === "export" ? "selected" : ""}
               onClick={() => {

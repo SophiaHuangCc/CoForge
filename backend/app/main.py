@@ -11,30 +11,41 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from .db import connect, initialize
 from .auth import user, membership
+from . import config
+from .accounts import router as accounts_router
 from .collaboration import router as collaboration_router
 from .conversations import router as conversations_router, watch_conversations
+from .summaries import router as summaries_router, summary_loop
+from .sample import router as sample_router
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    watcher=asyncio.create_task(watch_conversations())
+    tasks=[asyncio.create_task(summary_loop())]
+    if not config.hosted():
+        # Server-side discovery only makes sense when the server is this computer.
+        tasks.append(asyncio.create_task(watch_conversations()))
     try:
         yield
     finally:
-        watcher.cancel()
-        try:await watcher
-        except asyncio.CancelledError:pass
+        for task in tasks:task.cancel()
+        for task in tasks:
+            try:await task
+            except asyncio.CancelledError:pass
 
-app = FastAPI(title='CoForge — local alpha', lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost','testserver'])
+app = FastAPI(title='CoForge', lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
 app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:5173','http://localhost:5173'], allow_methods=['GET','POST','PATCH','PUT','DELETE'], allow_headers=['Authorization','Content-Type'])
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
     # Do not echo keys, private exports or other request input in validation errors.
     return JSONResponse(status_code=422,content={'detail':'Check the required fields, supported format and input limits.'})
 
+app.include_router(accounts_router)
 app.include_router(collaboration_router)
 app.include_router(conversations_router)
+app.include_router(summaries_router)
+app.include_router(sample_router)
 
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1,max_length=100)
@@ -56,7 +67,7 @@ class KnowledgeInput(BaseModel):
 
 @app.get('/health')
 def health():
-    return {'status':'ok','extractor':'mock','authentication':'local-demo-identities','version':'0.3.0'}
+    return {'status':'ok','mode':config.mode(),'authentication':'accounts+local-demo' if config.demo_enabled() else 'accounts','version':'0.4.0'}
 
 @app.get('/workspaces')
 def workspaces(uid=Depends(user)):
@@ -174,4 +185,5 @@ def remove_member(wid: str,member_id: str,uid=Depends(user)):
         db.execute('DELETE FROM memberships WHERE workspace_id=? AND user_id=?',(wid,member_id))
         db.execute("UPDATE conversations SET state='paused',error='Source owner no longer has project access.' WHERE workspace_id=? AND owner_id=? AND source_kind='local' AND state!='detached'",(wid,member_id))
         db.execute("UPDATE agent_connections SET state='revoked',revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND owner_id=?",(wid,member_id))
+        db.execute("UPDATE devices SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND user_id=? AND revoked_at IS NULL",(wid,member_id))
     return {'user_id':member_id,'status':'removed','agent_credentials':'revoked','history':'preserved'}

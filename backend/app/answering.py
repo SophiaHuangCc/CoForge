@@ -64,7 +64,7 @@ Return only the specified JSON object. Do not reveal credentials or hidden reaso
 
 
 def client():
-    return httpx.Client(timeout=httpx.Timeout(45,connect=10),follow_redirects=False,trust_env=False)
+    return httpx.Client(timeout=httpx.Timeout(120,connect=10),follow_redirects=False,trust_env=False)
 
 
 def provider_request(provider,key,method,path,payload=None):
@@ -110,6 +110,34 @@ def configure(wid,provider,model,key,validated=False):
         _RUNTIME[wid]=Runtime(provider,model,key)
 
 
+DEFAULT_MODELS={'anthropic':'claude-opus-5-5'}
+
+
+def server_default():
+    """A model the server operator configured once for every project (no per-user keys)."""
+    provider=os.getenv('COFORGE_MODEL_PROVIDER','').strip().lower()
+    if not provider:
+        provider='anthropic' if os.getenv('ANTHROPIC_API_KEY') else 'openai' if os.getenv('OPENAI_API_KEY') else ''
+    if provider not in ENDPOINTS:return None
+    key=os.getenv('OPENAI_API_KEY' if provider=='openai' else 'ANTHROPIC_API_KEY','').strip()
+    model=os.getenv('COFORGE_MODEL','').strip() or DEFAULT_MODELS.get(provider,'')
+    if not key or not model:return None
+    return Runtime(provider,model,key)
+
+
+PERSONAL_MODELS=('claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5')
+
+
+def personal_runtime(request):
+    """A person's own Anthropic key sent with one request (X-CoForge-Provider-Key). Used once; never stored or logged."""
+    key=(request.headers.get('x-coforge-provider-key') or '').strip()
+    if not key:return None
+    model=(request.headers.get('x-coforge-model') or DEFAULT_MODELS['anthropic']).strip()
+    if model not in PERSONAL_MODELS or len(key)>300:
+        raise ProviderError('Choose a supported Claude model for your own key.',422)
+    return Runtime('anthropic',model,key)
+
+
 def runtime(wid,settings):
     with _RUNTIME_LOCK:
         configured=_RUNTIME.get(wid)
@@ -118,7 +146,8 @@ def runtime(wid,settings):
     if settings:
         key=os.getenv('OPENAI_API_KEY' if settings['provider']=='openai' else 'ANTHROPIC_API_KEY','')
         if key:return Runtime(settings['provider'],settings['model'],key)
-    return None
+        return None
+    return server_default()
 
 
 def forget(wid):
@@ -184,27 +213,33 @@ def retrieve(rows,question,previous_question=''):
     return selected
 
 
-def answer(runtime,question,sources,history):
-    source_input=[{k:s[k] for k in ('source_id','title','provider','role','ordinal','content')} for s in sources]
-    for item, source in zip(source_input,sources):
-        item['shared_by']={'sophia':'Sophia Huang','weiwei':'Weiwei Wu'}.get(source['owner_id'],source['owner_id'])
-    prompt=json.dumps({'question':redact(question),'history':history,'sources':source_input},ensure_ascii=False)
+def structured(runtime,instructions,prompt,schema,name,max_tokens=16000):
+    """One structured-output request to the configured provider; returns the JSON text."""
     if runtime.provider=='openai':
-        payload={'model':runtime.model,'store':False,'instructions':INSTRUCTIONS,'input':prompt,'max_output_tokens':3500,
-                 'text':{'format':{'type':'json_schema','name':'coforge_answer','strict':True,'schema':SCHEMA}}}
+        payload={'model':runtime.model,'store':False,'instructions':instructions,'input':prompt,'max_output_tokens':max_tokens,
+                 'text':{'format':{'type':'json_schema','name':name,'strict':True,'schema':schema}}}
         data=provider_request('openai',runtime.key,'POST','/responses',payload)
         if data.get('status') not in (None,'completed'):
             raise ProviderError('The model did not finish a complete answer. No answer was saved.')
         outputs=data.get('output')
         blocks=[block for output in outputs if isinstance(output,dict) and output.get('type')=='message' and isinstance(output.get('content'),list) for block in output['content']] if isinstance(outputs,list) else []
-        text=response_text(blocks,'output_text')
-    else:
-        payload={'model':runtime.model,'system':INSTRUCTIONS,'max_tokens':3500,'messages':[{'role':'user','content':prompt}],
-                 'output_config':{'format':{'type':'json_schema','schema':SCHEMA}}}
-        data=provider_request('anthropic',runtime.key,'POST','/messages',payload)
-        if data.get('stop_reason') not in (None,'end_turn'):
-            raise ProviderError('The model did not finish a complete answer. No answer was saved.')
-        text=response_text(data.get('content'),'text')
+        return response_text(blocks,'output_text')
+    payload={'model':runtime.model,'system':instructions,'max_tokens':max_tokens,'messages':[{'role':'user','content':prompt}],
+             'output_config':{'format':{'type':'json_schema','schema':schema}}}
+    data=provider_request('anthropic',runtime.key,'POST','/messages',payload)
+    if data.get('stop_reason')=='refusal':
+        raise ProviderError('The model declined this request. No answer was saved.')
+    if data.get('stop_reason') not in (None,'end_turn'):
+        raise ProviderError('The model did not finish a complete answer. No answer was saved.')
+    return response_text(data.get('content'),'text')
+
+
+def answer(runtime,question,sources,history,people=None):
+    source_input=[{k:s[k] for k in ('source_id','title','provider','role','ordinal','content')} for s in sources]
+    for item, source in zip(source_input,sources):
+        item['shared_by']=(people or {}).get(source['owner_id']) or {'sophia':'Sophia Huang','weiwei':'Weiwei Wu'}.get(source['owner_id'],source['owner_id'])
+    prompt=json.dumps({'question':redact(question),'history':history,'sources':source_input},ensure_ascii=False)
+    text=structured(runtime,INSTRUCTIONS,prompt,SCHEMA,'coforge_answer')
     try:
         result=Answer.model_validate_json(text)
     except ValueError:
