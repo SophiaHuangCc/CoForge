@@ -42,8 +42,8 @@ const STEPS: { id: Step; part: string; title: string; why: string; action: keyof
   {
     id: "source",
     part: "Learn with sample data (5 minutes, just you)",
-    title: "Read the Team brief, then click a quote",
-    why: "The brief answers “what did my teammates and their agents do?”: decisions (and whether a human or only the agent made them), code changes, open questions, and work handed to you. Click any quoted line to jump to the exact message it came from.",
+    title: "Read the Team brief, then open a decision",
+    why: "Decisions come first, grouped by topic, each with the reason and whether a human or only the agent made it. Open one to see the exact words; “History” under a recap shows every update of that conversation over time.",
     action: "brief",
     button: "Go to the Team brief",
   },

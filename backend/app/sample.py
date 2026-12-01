@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from .auth import names, user
 from .conversations import apply_messages
 from .db import connect
+from .summaries import store_summary
 
 router = APIRouter()
 SAMPLE_PREFIX = 'sample-'
@@ -43,6 +44,11 @@ def conversations(me_first):
             ('user', f"OK, leave the rate limit for now. {me_first} owns the email copy, so I'll ask {me_first} to review the wording in the MagicLink template before we ship."),
         ], {
             'headline': 'Replaced password sign-in with 15-minute email magic links; Google sign-in unchanged. Rate limiting is still open.',
+            'since_last': ('Maya asked whether the agent could handle rate limiting; it is postponed until Redis exists in staging. '
+                           f'The finished email template now waits for {me_first} to review the wording.'),
+            'early': {'minutes': 160, 'through': 4, 'decisions': 1, 'status': 'in_progress',
+                      'since_last': ('Maya asked to replace passwords, which cause most support tickets. The agent compared email links '
+                                     'with six-digit codes; Maya chose 15-minute links, and the agent built them and the email template.')},
             'recap': ('Maya and Claude Code replaced password sign-in with "magic links": people type their email and click a link that '
                       'works once for 15 minutes, which should cut the password-reset support tickets. Google sign-in is unchanged. '
                       'Limiting how often the email can be requested is postponed until Redis exists in staging, and the email '
@@ -74,6 +80,7 @@ def conversations(me_first):
             ('assistant', 'Added SyncQueue.flush() in src/sync/queue.ts and switched the test to await it. 200 consecutive local runs passed.'),
         ], {
             'headline': 'Found the flaky itinerary sync test was timing-dependent; fixed with a new SyncQueue.flush() and the test now awaits it.',
+            'since_last': 'Leo had the agent find why a test failed one run in five, chose a real fix over faking time, and the test now passes reliably.',
             'recap': ('The itinerary sync test failed about one run in five because it waited a fixed half second. Leo had the agent add a '
                       'way to wait until syncing is really finished (flush), and the test now uses it; 200 runs in a row passed.'),
             'status': 'done',
@@ -95,6 +102,7 @@ def conversations(me_first):
             ('assistant', 'Yes, if shared trips can be edited offline. Simplest is last-write-wins per field; safer is showing both versions. That is a product choice.'),
         ], {
             'headline': 'Researched offline mode for itineraries; agent suggests IndexedDB, but nothing is decided and conflict handling is an open product question.',
+            'since_last': 'Maya asked for offline-mode research only. The agent compared two storage options and raised the question of conflicting offline edits.',
             'recap': ('Maya asked for research only, no code: how the itinerary screen could work offline. The agent compared two browser '
                       'storage options and leans towards IndexedDB, but Maya has not agreed yet. The open product question is what '
                       'happens when two people edit the same day while offline.'),
@@ -152,8 +160,12 @@ def create_sample(uid=Depends(user)):
                     entry['message_id'] = ids[entry['message']]
             summary['coverage'] = {'messages': len(messages), 'omitted': 0, 'unsupported_items_dropped': 0}
             revision = db.execute('SELECT revision FROM conversations WHERE id=?', (cid,)).fetchone()['revision']
-            db.execute('INSERT INTO conversation_summaries(conversation_id,revision,kind,data,model) VALUES(?,?,?,?,?)',
-                       (cid, revision, 'ai', json.dumps(summary), 'sample summary (written by hand)'))
+            early = summary.pop('early', None)
+            if early:  # an earlier update, so the sample timeline shows how a chat evolves
+                first = dict(summary, status=early['status'], since_last=early['since_last'], decisions=summary['decisions'][:early['decisions']],
+                             open_questions=[], handoffs=[], coverage={'messages': early['through'], 'omitted': 0, 'unsupported_items_dropped': 0})
+                store_summary(db, cid, revision, 'ai', first, 'sample summary (written by hand)', at=ago(minutes=early['minutes']))
+            store_summary(db, cid, revision, 'ai', summary, 'sample summary (written by hand)', at=ago(minutes=minutes))
         for key, subject, files, minutes in COMMITS:
             db.execute('INSERT INTO commits(workspace_id,sha,user_id,author,subject,committed_at,files,branch) VALUES(?,?,?,?,?,?,?,?)',
                        (wid, uuid.uuid4().hex + uuid.uuid4().hex[:8], people[key], names(db, [people[key]])[people[key]], subject, ago(minutes=minutes), json.dumps(files), 'main'))

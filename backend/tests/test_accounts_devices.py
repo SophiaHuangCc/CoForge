@@ -224,6 +224,9 @@ def test_sample_project_lets_one_person_try_everything(api):
     # Human-readable layers: a plain-language recap per chat, and decisions grouped by topic with a reason.
     assert all(c['recap'] for p in brief['people'] for c in p['conversations'])
     assert {d['topic'] for d in brief['decisions']} == {'Sign-in', 'Testing', 'Offline mode'} and all(d['why'] for d in brief['decisions'])
+    magic = next(c for p in brief['people'] for c in p['conversations'] if c['title'] == 'Switch sign-in to magic links')
+    steps = api.get(f"/conversations/{magic['conversation_id']}/timeline", headers=me).json()['entries']
+    assert [(e['from_message'], e['to_message']) for e in steps] == [(1, 4), (5, 7)] and len(steps[1]['decisions']) == 1
     # Every quoted item points at a message that really contains the quote.
     for item in brief['decisions'] + brief['open_questions'] + brief['needs_you']:
         messages = api.get(f"/conversations/{item['conversation_id']}", headers=me).json()['messages']
@@ -338,3 +341,33 @@ def test_chats_from_a_parent_folder_wait_for_their_owner(api):
     api.post('/device/sync', json={'conversations': [CHAT]}, headers=device)
     old = {'chats': [{'provider': 'codex', 'external_id': 'thread-1', 'title': 'x', 'message_count': 4}]}
     assert api.post('/device/held', json=old, headers=device).json()['share'] == ['codex:thread-1']
+
+
+def test_each_summary_update_is_kept_as_a_timeline(api):
+    """The brief shows the latest summary; the timeline keeps every update with what was new at that time."""
+    wid, weiwei, sophia, _, _ = team(api)
+    device = pair(api, wid, weiwei)
+    api.post('/device/sync', json={'conversations': [CHAT]}, headers=device)
+    first = dict(SUMMARY, since_last='Picked salmon and toro.', status='in_progress')
+    api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 3, 'summary': first})
+    cid = api.get(f'/workspaces/{wid}/conversations', headers=sophia).json()[0]['id']
+    # New messages: the brief says the status is being updated instead of showing a stale one.
+    longer = dict(CHAT, messages=CHAT['messages'] + [{'external_id': 'm4', 'role': 'user', 'content': 'Done: we ship it plain, no marinade.'}])
+    api.post('/device/sync', json={'conversations': [longer]}, headers=device)
+    work = api.get(f'/workspaces/{wid}/brief', headers=sophia).json()['people'][0]['conversations'][0]
+    assert work['summary_stale'] is True and work['updates'] == 1
+    second = dict(SUMMARY, since_last='Settled on serving it plain.', status='done',
+                  decisions=SUMMARY['decisions'] + [{'text': 'Serve it plain.', 'decided_by': 'human', 'message': 4, 'quote': 'we ship it plain'}])
+    api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 4, 'summary': second})
+    entries = api.get(f'/conversations/{cid}/timeline', headers=sophia).json()['entries']
+    assert [(e['from_message'], e['to_message'], e['update'], e['status']) for e in entries] == [
+        (1, 3, 'Picked salmon and toro.', 'in_progress'), (4, 4, 'Settled on serving it plain.', 'done')]
+    assert [d['text'] for d in entries[0]['decisions']] == ['Use salmon and toro.']
+    assert [d['text'] for d in entries[1]['decisions']] == ['Serve it plain.']  # only what was new then
+    work = api.get(f'/workspaces/{wid}/brief', headers=sophia).json()['people'][0]['conversations'][0]
+    assert work['summary_stale'] is False and work['status'] == 'done' and work['updates'] == 2
+    # Refreshing without new messages rewrites the latest entry rather than adding one.
+    api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 4, 'summary': second})
+    assert len(api.get(f'/conversations/{cid}/timeline', headers=sophia).json()['entries']) == 2
+    other, _ = account(api, 'Outsider', 'out@example.com')
+    assert api.get(f'/conversations/{cid}/timeline', headers=other).status_code == 403

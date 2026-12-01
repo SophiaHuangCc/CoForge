@@ -16,6 +16,7 @@ import { ago, api, time } from "./api";
 import { Avatar } from "./components";
 import type { Brief as BriefData, BriefItem, BriefPerson } from "./conversationTypes";
 import HeldChats from "./HeldChats";
+import Timeline, { StatusPill } from "./Timeline";
 import { markStep } from "./Tutorial";
 
 const PERIODS = [
@@ -24,12 +25,6 @@ const PERIODS = [
   { id: "7", label: "Last 7 days" },
   { id: "30", label: "Last 30 days" },
 ] as const;
-const STATUS: Record<string, string> = {
-  in_progress: "In progress",
-  done: "Done",
-  blocked: "Blocked",
-  exploring: "Exploring",
-};
 const DECIDER: Record<string, string> = {
   human: "Developer decided",
   agreed: "Agent proposed · developer agreed",
@@ -62,6 +57,7 @@ export default function Brief({
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("decisions");
   const [open, setOpen] = useState<string | null>(null);
+  const [history, setHistory] = useState<string | null>(null);
 
   async function load() {
     const since =
@@ -272,9 +268,22 @@ export default function Brief({
                                 {c.title}
                               </button>
                             </span>
-                            <span className={"status-pill " + c.status}>{STATUS[c.status] || c.status}</span>
+                            <StatusPill status={c.status} stale={c.summary_stale} />
                           </div>
                           <p>{c.recap || c.headline}</p>
+                          {(c.updates || 0) > 0 && (
+                            <button
+                              className="text-button history-toggle"
+                              aria-expanded={history === c.conversation_id}
+                              onClick={() => setHistory(history === c.conversation_id ? null : c.conversation_id)}
+                            >
+                              <ChevronDown size={13} className={history === c.conversation_id ? "flip" : ""} />
+                              {history === c.conversation_id ? "Hide history" : `History · ${c.updates} update${c.updates === 1 ? "" : "s"}`}
+                            </button>
+                          )}
+                          {history === c.conversation_id && (
+                            <Timeline cid={c.conversation_id} onJump={(n) => onOpen(c.conversation_id, n)} />
+                          )}
                         </article>
                       ))}
                     </section>
@@ -402,7 +411,7 @@ function PersonWork({
             <button className="conversation-title" onClick={() => onOpen(c.conversation_id)}>
               {c.title}
             </button>
-            <span className={"status-pill " + c.status}>{STATUS[c.status] || c.status}</span>
+            <StatusPill status={c.status} stale={c.summary_stale} />
           </div>
           <p>{c.headline}</p>
           {c.changes.length > 0 && (

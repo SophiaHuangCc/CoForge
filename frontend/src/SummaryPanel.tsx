@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CircleHelp, FileCode2, Hand, Lightbulb, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { api, personalHeaders, personalKey, time } from "./api";
 import type { SummaryItem, SummaryResponse } from "./conversationTypes";
+import Timeline from "./Timeline";
 
 const DECIDER: Record<string, string> = {
   human: "Developer decided",
@@ -127,6 +128,12 @@ export default function SummaryPanel({
                 <code key={f}>{f}</code>
               ))}
             </div>
+          )}
+          {s.kind === "ai" && (
+            <details className="summary-history">
+              <summary>History of this conversation’s updates</summary>
+              <Timeline cid={cid} onJump={onJump} />
+            </details>
           )}
           <small className="subtle">
             {s.kind === "ai" ? `${s.model} · ` : ""}updated {time(s.generated_at)}

@@ -98,6 +98,7 @@ beforeEach(() => {
             message_count: 2,
             changes: ["Added migrations"],
             project: "demo",
+            updates: 1,
           },
         ],
         commits: [
@@ -154,6 +155,15 @@ beforeEach(() => {
         };
       else if (path.endsWith("/devices")) result = devices;
       else if (path.endsWith("/invites")) result = { code: "invite123" };
+      else if (path.endsWith("/timeline"))
+        result = {
+          title: "Database planning",
+          message_count: 2,
+          last_seen_at: null,
+          entries: [
+            { at: "2026-11-03T10:00:00Z", from_message: 1, to_message: 2, update: "Weiwei settled on PostgreSQL.", headline: "", status: "done", decisions: [], model: "m" },
+          ],
+        };
       else if (path.endsWith("/summary"))
         result = {
           current_revision: 1,
@@ -527,6 +537,11 @@ it("opens on the Team brief with handoffs, decisions and source links", async ()
   // The exact words open in place; opening the conversation is a separate choice.
   await u.click(screen.getByRole("button", { name: /Use PostgreSQL/ }));
   expect(screen.getByText("“We chose PostgreSQL”")).toBeTruthy();
+  // Each conversation keeps a dated history of its summary updates.
+  expect(screen.getByText("Last step done")).toBeTruthy();
+  await u.click(screen.getByRole("button", { name: /History · 1 update/ }));
+  expect(await screen.findByText("Weiwei settled on PostgreSQL.")).toBeTruthy();
+  expect(screen.getByText("New")).toBeTruthy();
   await u.click(screen.getByRole("tab", { name: /Active work/ }));
   expect(screen.getByText("Added migrations")).toBeTruthy();
   await u.click(screen.getByRole("tab", { name: /Code activity/ }));

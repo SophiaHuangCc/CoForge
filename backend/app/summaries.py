@@ -68,6 +68,7 @@ class Summary(BaseModel):
     model_config = ConfigDict(extra='forbid')
     headline: str = Field(min_length=1, max_length=300)
     recap: str = Field(default='', max_length=1500)
+    since_last: str = Field(default='', max_length=1200)
     status: str = Field(pattern='^(in_progress|done|blocked|exploring)$')
     decisions: list[Decision] = Field(max_length=12)
     changes: list[Item] = Field(max_length=12)
@@ -87,6 +88,7 @@ SCHEMA = {
     'properties': {
         'headline': {'type': 'string'},
         'recap': {'type': 'string'},
+        'since_last': {'type': 'string'},
         'status': {'type': 'string', 'enum': ['in_progress', 'done', 'blocked', 'exploring']},
         'decisions': _item({'decided_by': {'type': 'string', 'enum': ['human', 'assistant', 'agreed']},
                             'topic': {'type': 'string'}, 'why': {'type': 'string'}}),
@@ -95,7 +97,7 @@ SCHEMA = {
         'handoffs': _item({'to': {'type': 'string'}}),
         'next_steps': {'type': 'array', 'items': {'type': 'string'}},
     },
-    'required': ['headline', 'recap', 'status', 'decisions', 'changes', 'open_questions', 'handoffs', 'next_steps'],
+    'required': ['headline', 'recap', 'since_last', 'status', 'decisions', 'changes', 'open_questions', 'handoffs', 'next_steps'],
     'additionalProperties': False,
 }
 
@@ -109,7 +111,10 @@ Return:
   what was decided and why it matters to them. Explain any project-specific term the first time
   (say what a "parent folder chat" is rather than assuming it is known). No message numbers, no file
   lists. If previous_summary is given, lead with what is new since then.
-- status: in_progress, done, blocked, or exploring.
+- since_last: 1 to 3 plain sentences on only the messages after previous_summary (covered_messages tells
+  how many it had read; with no previous_summary, the whole conversation): what was asked and what was done.
+  It becomes one dated entry in the conversation's timeline, so do not repeat older work.
+- status: where the latest exchange left the work: in_progress, done, blocked, or exploring.
 - decisions: choices that were settled. Write text as one self-explanatory sentence a teammate understands
   without reading the chat. topic is a 1 to 4 word label grouping related decisions (reuse the same label
   for the same area, e.g. "Billing for summaries"). why is one plain sentence: the reason, or what it means
@@ -162,7 +167,8 @@ def previous_for_prompt(previous):
     if not previous or previous.get('kind') != 'ai':
         return None
     keep = lambda items: [{k: i.get(k) for k in ('text', 'message', 'decided_by', 'to', 'topic', 'why') if i.get(k) is not None} for i in items or []]
-    return {'headline': previous.get('headline'), 'recap': previous.get('recap', ''), 'status': previous.get('status'), 'decisions': keep(previous.get('decisions')),
+    return {'covered_messages': previous.get('coverage', {}).get('messages'), 'headline': previous.get('headline'),
+            'recap': previous.get('recap', ''), 'status': previous.get('status'), 'decisions': keep(previous.get('decisions')),
             'open_questions': keep(previous.get('open_questions')), 'handoffs': keep(previous.get('handoffs'))}
 
 
@@ -207,7 +213,7 @@ def finalize(result, messages, omitted):
         return kept
 
     data = {
-        'headline': redact(result.headline), 'recap': redact(result.recap), 'status': result.status,
+        'headline': redact(result.headline), 'recap': redact(result.recap), 'since_last': redact(result.since_last), 'status': result.status,
         'decisions': verified(result.decisions), 'changes': verified(result.changes),
         'open_questions': verified(result.open_questions), 'handoffs': verified(result.handoffs),
         'next_steps': [redact(s)[:300] for s in result.next_steps][:6],
@@ -268,10 +274,7 @@ def summarize(cid, force_ai=False, override=None, paid_by=None):
     elif runtime:
         error = 'Summary rate limit reached; showing activity until the next hour.'
     with connect() as db:
-        db.execute('''INSERT INTO conversation_summaries(conversation_id,revision,kind,data,model,error) VALUES(?,?,?,?,?,?)
-                      ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,kind=excluded.kind,data=excluded.data,
-                      model=excluded.model,error=excluded.error,generated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')''',
-                   (cid, conversation['revision'], kind, json.dumps(data), model, error))
+        store_summary(db, cid, conversation['revision'], kind, data, model, error)
     return kind
 
 
@@ -348,6 +351,59 @@ def regenerate(cid: str, request: Request, uid=Depends(user)):
     return conversation_summary(cid, uid)
 
 
+def store_summary(db, cid, revision, kind, data, model, error=None, at=None):
+    """Save the current summary and, for AI summaries, append one entry to the conversation's timeline.
+
+    The current summary is replaced on every update; the timeline keeps each update: when it was
+    written, which messages it covered, what happened since the previous one, and decisions added."""
+    previous = load_summary(db, cid)
+    stamp = at or iso(datetime.now(timezone.utc))
+    db.execute("""INSERT INTO conversation_summaries(conversation_id,revision,kind,data,model,error,generated_at) VALUES(?,?,?,?,?,?,?)
+                  ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,kind=excluded.kind,data=excluded.data,
+                  model=excluded.model,error=excluded.error,generated_at=excluded.generated_at""",
+               (cid, revision, kind, json.dumps(data), model, error, stamp))
+    if kind != 'ai':
+        return
+    through = int(data.get('coverage', {}).get('messages') or 0)
+    known = {d.get('text') for d in (previous or {}).get('decisions', [])} if previous and previous.get('kind') == 'ai' else set()
+    added = [{k: d.get(k) for k in ('text', 'why', 'topic', 'decided_by', 'message', 'quote')} for d in data.get('decisions', []) if d.get('text') not in known]
+    update = data.get('since_last') or data.get('recap') or data.get('headline') or ''
+    last = db.execute('SELECT * FROM summary_history WHERE conversation_id=? ORDER BY id DESC LIMIT 1', (cid,)).fetchone()
+    if last and last['to_message'] >= through:
+        # Refreshed without new messages: rewrite the latest entry instead of adding a duplicate.
+        merged = json.loads(last['decisions']) + [d for d in added if d['text'] not in {x['text'] for x in json.loads(last['decisions'])}]
+        db.execute('UPDATE summary_history SET update_text=?,headline=?,status=?,decisions=?,model=?,generated_at=? WHERE id=?',
+                   (update, data.get('headline', ''), data.get('status', ''), json.dumps(merged), model, stamp, last['id']))
+        return
+    db.execute('INSERT INTO summary_history(conversation_id,generated_at,from_message,to_message,update_text,headline,status,decisions,model) VALUES(?,?,?,?,?,?,?,?,?)',
+               (cid, stamp, (last['to_message'] + 1) if last else 1, through, update, data.get('headline', ''), data.get('status', ''), json.dumps(added), model))
+
+
+def timeline(db, cid):
+    rows = db.execute('SELECT * FROM summary_history WHERE conversation_id=? ORDER BY id', (cid,)).fetchall()
+    entries = [{'at': r['generated_at'], 'from_message': r['from_message'], 'to_message': r['to_message'], 'update': r['update_text'],
+                'headline': r['headline'], 'status': r['status'], 'decisions': json.loads(r['decisions']), 'model': r['model']} for r in rows]
+    if not entries:  # summaries written before the timeline existed
+        current = load_summary(db, cid)
+        if current and current.get('kind') == 'ai':
+            entries = [{'at': current['generated_at'], 'from_message': 1, 'to_message': current.get('coverage', {}).get('messages', 0),
+                        'update': current.get('recap') or current.get('headline', ''), 'headline': current.get('headline', ''),
+                        'status': current.get('status', ''), 'decisions': current.get('decisions', []), 'model': current.get('model')}]
+    return entries
+
+
+@router.get('/conversations/{cid}/timeline')
+def conversation_timeline(cid: str, uid=Depends(user)):
+    with connect() as db:
+        row = db.execute('SELECT * FROM conversations WHERE id=?', (cid,)).fetchone()
+        if not row or row['state'] == 'detached':
+            raise HTTPException(404, 'This conversation is no longer shared with this project.')
+        membership(db, row['workspace_id'], uid)
+        seen = db.execute('SELECT seen_at FROM workspace_visits WHERE workspace_id=? AND user_id=?', (row['workspace_id'], uid)).fetchone()
+        return {'title': row['title'], 'message_count': row['message_count'], 'last_seen_at': seen['seen_at'] if seen else None,
+                'entries': timeline(db, cid)}
+
+
 # ---------- Team Brief ----------
 
 def matches(name, target):
@@ -375,7 +431,9 @@ def build_brief(db, wid, uid, since):
         owner = c['owner_id']
         base = {'conversation_id': c['id'], 'title': c['title'], 'owner_id': owner, 'owner_name': people.get(owner, owner), 'at': c['active_at']}
         group = groups.setdefault(owner, {'user_id': owner, 'name': people.get(owner, owner), 'conversations': [], 'commits': [], 'files': set()})
-        group['conversations'].append({**base, 'provider': c['provider'], 'headline': summary.get('headline') or c['title'], 'recap': summary.get('recap', ''), 'status': summary.get('status', 'in_progress'),
+        group['conversations'].append({**base, 'provider': c['provider'], 'headline': summary.get('headline') or c['title'], 'recap': summary.get('recap', ''),
+                                       'summary_stale': bool(summary) and summary.get('revision') != c['revision'],
+                                       'updates': db.execute('SELECT COUNT(*) AS n FROM summary_history WHERE conversation_id=?', (c['id'],)).fetchone()['n'], 'status': summary.get('status', 'in_progress'),
                                        'summary_kind': summary.get('kind'), 'decisions': len(summary.get('decisions', [])), 'message_count': c['message_count'],
                                        'changes': [x['text'] for x in summary.get('changes', [])][:4], 'project': c['project']})
         group['files'].update(json.loads(c['files_touched'] or '[]'))
@@ -478,10 +536,7 @@ def device_summary(data: DeviceSummary, principal: Principal = Depends(device)):
     revision = conversation['revision'] if current else conversation['revision'] - 1
     model = (data.model or 'Claude Code') + f" · {who}'s Claude Code"
     with connect() as db:
-        db.execute("""INSERT INTO conversation_summaries(conversation_id,revision,kind,data,model,error) VALUES(?,?,?,?,?,NULL)
-                      ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,kind=excluded.kind,data=excluded.data,
-                      model=excluded.model,error=NULL,generated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')""",
-                   (conversation['id'], revision, 'ai', json.dumps(result), model))
+        store_summary(db, conversation['id'], revision, 'ai', result, model)
     return {'stored': True, 'current': current, 'dropped': result['coverage']['unsupported_items_dropped']}
 
 

@@ -110,6 +110,11 @@ def initialize():
         CREATE TABLE IF NOT EXISTS workspace_visits(
           workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,seen_at TEXT NOT NULL,
           PRIMARY KEY(workspace_id,user_id));
+        CREATE TABLE IF NOT EXISTS summary_history(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES conversations(id),
+          generated_at TEXT NOT NULL,from_message INTEGER NOT NULL,to_message INTEGER NOT NULL,
+          update_text TEXT NOT NULL,headline TEXT NOT NULL,status TEXT NOT NULL,decisions TEXT NOT NULL,model TEXT);
+        CREATE INDEX IF NOT EXISTS summary_history_conversation ON summary_history(conversation_id,id);
         CREATE TABLE IF NOT EXISTS held_chats(
           device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,
           provider TEXT NOT NULL,external_id TEXT NOT NULL,title TEXT NOT NULL,message_count INTEGER NOT NULL,

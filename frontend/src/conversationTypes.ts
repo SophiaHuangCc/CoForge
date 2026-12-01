@@ -131,6 +131,8 @@ export type BriefPerson = {
     provider: string;
     headline: string;
     recap?: string;
+    summary_stale?: boolean;
+    updates?: number;
     status: Summary["status"];
     summary_kind: Summary["kind"] | null;
     decisions: number;
@@ -164,3 +166,15 @@ export type Device = {
   last_sync_at: string | null;
   shared_conversations?: number;
 };
+
+export type TimelineEntry = {
+  at: string;
+  from_message: number;
+  to_message: number;
+  update: string;
+  headline: string;
+  status: Summary["status"];
+  decisions: SummaryItem[];
+  model: string | null;
+};
+export type Timeline = { title: string; message_count: number; last_seen_at: string | null; entries: TimelineEntry[] };
