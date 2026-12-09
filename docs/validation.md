@@ -14,7 +14,7 @@ The original backend publishing/client/worker tests remain to protect stored leg
 
 ## Live review
 
-The local services were restarted successfully on ports 5173 and 8010. Native Chrome access worked in this iteration, although the browser extension host was unavailable. Conversations and Ask CoForge were reviewed using accessibility trees and screenshots on the desktop. Source preview/import behavior, model settings and additional screens are checked as described in the development log. This is not a mobile-width visual audit or a full accessibility assessment.
+The local services were restarted successfully on ports 5173 and 8010. Native Chrome access worked in this iteration, although the browser extension host was unavailable. Conversations and Ask CoTaste were reviewed using accessibility trees and screenshots on the desktop. Source preview/import behavior, model settings and additional screens are checked as described in the development log. This is not a mobile-width visual audit or a full accessibility assessment.
 
 Model APIs have not been invoked with a real key. Provider tests simulate HTTP responses; they establish request/validation behavior, not live model availability, billing, answer quality or retrieval recall. The user will configure either provider privately in the app. No actual private user conversation was automatically attached for testing.
 
@@ -26,4 +26,4 @@ Model APIs have not been invoked with a real key. Provider tests simulate HTTP r
 
 Authentication uses two local demo identities. Remote access, hosted accounts, device-specific connectors, production retention/deletion and deployment remain unfinished. Local logs and exports exclude non-text context and hidden reasoning. The retrieval budget can omit relevant evidence, and exact quote validation cannot prove a generated interpretation is correct.
 
-The specification's retrieval-improvement and supported-claim targets have not been measured with real users or live models. Passing synthetic tests does not establish them. Source code is published to the CoForge GitHub repository. No deployment or course submission was performed.
+The specification's retrieval-improvement and supported-claim targets have not been measured with real users or live models. Passing synthetic tests does not establish them. Source code is published to the CoTaste GitHub repository. No deployment or course submission was performed.

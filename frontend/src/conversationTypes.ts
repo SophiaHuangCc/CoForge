@@ -53,7 +53,9 @@ export type AnswerSettings = {
   model: string | null;
   key_storage: string;
   mode: string;
-  source?: "server" | "project" | null;
+  source?: "server" | "project" | "own_agent" | null;
+  /** The asker's own connected Claude Code answers (their subscription, no API key). */
+  own_agent?: boolean;
 };
 export type Citation = {
   source_id: string;
@@ -165,6 +167,8 @@ export type Device = {
   last_seen_at: string | null;
   last_sync_at: string | null;
   shared_conversations?: number;
+  /** Checked in within the last minute to summarize and answer with its owner's Claude Code. */
+  claude_code?: boolean;
 };
 
 export type TimelineEntry = {

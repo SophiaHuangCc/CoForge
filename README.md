@@ -1,10 +1,20 @@
-# CoForge
+# CoTaste
 
-A shared project space for teammates working in different AI coding conversations. Choose a specific existing conversation, preview and share its visible messages, then let teammates ask questions in CoForge with links to supporting messages. Their questions do not enter or modify the original coding thread.
+A shared project space for teammates working in different AI coding conversations. Choose a specific existing conversation, preview and share its visible messages, then let teammates ask questions in CoTaste with links to supporting messages. Their questions do not enter or modify the original coding thread.
+
+## Two ways to use it
+
+- **The website** (this repo's server): accounts, live sync of Codex and Claude Code chats, AI summaries and a Team brief. It runs on your own computer; see `DEPLOY.md` for a temporary public link.
+- **The skill** (`cotaste-skill/`): no server and no account. Say "cotaste log" to your agent to record a session's design decisions and reasons as a note in `cotaste/notes/`, "cotaste" to read what teammates decided since your last look, and "cotaste history <topic>" to trace one design choice. Notes travel with `git push` and `git pull`. Install it one of three ways:
+  - **Claude Code plugin:** in a session, run `/plugin marketplace add SophiaHuangCc/CoForge`, then `/plugin install cotaste@cotaste`.
+  - **Claude Code and Codex, for you:** `curl -fsSL https://raw.githubusercontent.com/SophiaHuangCc/CoForge/main/cotaste-skill/install.sh | bash` (or `bash cotaste-skill/install.sh` from a copy of this repo).
+  - **For a whole team:** in your project folder, run the same command with `| bash -s -- --project`, then commit `.claude/skills/cotaste` and `.agents/skills/cotaste`. Teammates get the skill when they pull.
+
+  In Codex, `$cotaste` calls the skill by name. Add `remove` to the install command to take it out.
 
 ## Run
 
-Open `coforge.code-workspace`, then **Terminal → Run Task → Start local demo**, or run:
+Open `cotaste.code-workspace`, then **Terminal → Run Task → Start local demo**, or run:
 
 ```bash
 bash scripts/dev.sh
@@ -16,12 +26,12 @@ On a fresh machine, install Python 3.12+ and Node 22, run `bash scripts/setup.sh
 
 ## Try the current workflow
 
-1. Continue as **Sophia Huang**. Select **CoForge** to see two clearly synthetic example conversations, or create your own project. In **People**, add the other demo identity.
+1. Continue as **Sophia Huang**. Select **CoTaste** to see two clearly synthetic example conversations, or create your own project. In **People**, add the other demo identity.
 2. Select **Attach conversation → From this computer**. Find the existing Codex or Claude conversation by title, project folder or thread ID. Preview its messages, check the sharing consent, and attach it. Nothing is attached merely by verifying an agent credential.
-3. A local attachment watches that exact log while the server is running. Continue in your original agent; new visible messages appear in CoForge. Use **Manage sharing** to pause imports or unshare it.
+3. A local attachment watches that exact log while the server is running. Continue in your original agent; new visible messages appear in CoTaste. Use **Manage sharing** to pause imports or unshare it.
 4. For a conversation without a supported local log, use **Import an export**. This accepts one JSON conversation, not an account archive or shared URL. Exports remain snapshots.
 5. Open **Answering model**. Choose **OpenAI API** or **Anthropic API**, enter your API key privately, load available model IDs, choose a compatible structured-output text model and save. The key stays in backend memory; re-enter it after restarting the server. A ChatGPT or Claude subscription does not itself supply this API credential. Checking a key lists models; questions invoke the model and may incur provider charges.
-6. Switch to **Weiwei Wu** using **LOCAL DEMO IDENTITY**. Open **Ask CoForge**, select all or one attached conversation, and ask a natural-language question. Answers and follow-ups are shared within the project. Open a supporting message to inspect its quote and original speaker.
+6. Switch to **Weiwei Wu** using **LOCAL DEMO IDENTITY**. Open **Ask CoTaste**, select all or one attached conversation, and ask a natural-language question. Answers and follow-ups are shared within the project. Open a supporting message to inspect its quote and original speaker.
 
 ## Coverage and limits
 
@@ -43,7 +53,7 @@ bash scripts/check.sh
 
 Runs backend tests, UI interaction tests, TypeScript and the production build. See [validation](docs/validation.md) and [the current workflow](docs/conversation-workflow.md).
 
-- `frontend/src/App.tsx`: Conversations, Ask CoForge, provider setup and People.
+- `frontend/src/App.tsx`: Conversations, Ask CoTaste, provider setup and People.
 - `backend/app/conversation_sources.py`: local adapters, supported JSON imports and redaction.
 - `backend/app/conversations.py`: selected attachments, refresh, access and shared questions.
 - `backend/app/answering.py`: OpenAI/Anthropic APIs, bounded retrieval and citation validation.

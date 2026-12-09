@@ -78,6 +78,13 @@ def initialize():
           insufficient_evidence INTEGER NOT NULL,coverage TEXT NOT NULL,
           created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
           UNIQUE(workspace_id,request_id));
+        CREATE TABLE IF NOT EXISTS pending_questions(
+          id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),user_id TEXT NOT NULL,
+          request_id TEXT NOT NULL,payload_hash TEXT NOT NULL,question TEXT NOT NULL,scope TEXT NOT NULL,
+          sources TEXT NOT NULL,spec TEXT NOT NULL,coverage TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'pending',error TEXT,question_id TEXT,device_id TEXT,claimed_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          UNIQUE(workspace_id,request_id));
         CREATE TABLE IF NOT EXISTS users(
           id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password_hash TEXT NOT NULL,
           created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
@@ -155,7 +162,7 @@ def initialize():
         columns = {r['name'] for r in db.execute('PRAGMA table_info(knowledge)').fetchall()}
         if 'revision' not in columns:
             db.execute('ALTER TABLE knowledge ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
-        db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")
+        db.execute("UPDATE workspaces SET name='CoTaste' WHERE id='demo-workspace' AND name='Shared Context'")
         # v5: device-synced conversations carry metadata (folder, files changed).
         columns = {r['name'] for r in db.execute('PRAGMA table_info(conversations)').fetchall()}
         for name, ddl in (('device_id', 'TEXT'), ('project', "TEXT NOT NULL DEFAULT ''"),
@@ -164,4 +171,7 @@ def initialize():
             if name not in columns:
                 db.execute(f'ALTER TABLE conversations ADD COLUMN {name} {ddl}')
         db.execute('CREATE INDEX IF NOT EXISTS conversations_device ON conversations(workspace_id,device_id,external_id)')
+        # A connected computer that can answer questions with its owner's Claude Code checks in here.
+        if 'agent_seen_at' not in {r['name'] for r in db.execute('PRAGMA table_info(devices)').fetchall()}:
+            db.execute('ALTER TABLE devices ADD COLUMN agent_seen_at TEXT')
         db.execute('PRAGMA user_version=5')

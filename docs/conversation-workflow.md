@@ -1,6 +1,6 @@
 # Conversation consultation workflow
 
-The unit of sharing is an explicitly selected existing conversation. An agent credential checks a publisher's access; it cannot identify which private conversation the user wants to share. CoForge therefore discovers local source metadata, shows a preview, and requires selected-source consent before copying visible messages into a project.
+The unit of sharing is an explicitly selected existing conversation. An agent credential checks a publisher's access; it cannot identify which private conversation the user wants to share. CoTaste therefore discovers local source metadata, shows a preview, and requires selected-source consent before copying visible messages into a project.
 
 Local sources retain an opaque catalog ID, provider thread ID and server-side source locator. The browser never submits arbitrary filesystem paths. Codex logs under `~/.codex/sessions` and `~/.codex/archived_sessions`, and Claude logs under `~/.claude/projects`, are supported. Discovery skips subagent directories and resolves symlinks against those roots. Imported JSON accepts a role/content messages array, Claude chat_messages, or one ChatGPT mapping's current branch. Whole-account archives and shared URLs are not live connectors.
 

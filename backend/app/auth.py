@@ -1,7 +1,7 @@
 """Human accounts, device credentials and revocable project-scoped agent credentials.
 
 Accepted bearer tokens, in order:
-- local demo identity tokens (only when COFORGE_MODE=local),
+- local demo identity tokens (only when COTASTE_MODE=local),
 - account session tokens from sign-up / sign-in,
 - device tokens issued by a one-time pairing code (connector on a teammate's computer),
 - legacy agent connection tokens.

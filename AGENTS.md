@@ -1,14 +1,15 @@
-# CoForge
+# CoTaste
 
-Build a shared project space for human teammates and their existing coding agents. Each person connects their computer once (`clients/coforge_connector.py`, served as a one-line `curl … | python3 -` command); chats that work in the connected repo sync continuously, are summarized into source-quoted decisions, changes, questions and handoffs, and roll up into a Team brief that replaces status meetings. Manual attach/import remains as a fallback.
+Build a shared project space for human teammates and their existing coding agents. Each person connects their computer once (`clients/cotaste_connector.py`, served as a one-line `curl … | python3 -` command); chats that work in the connected repo sync continuously, are summarized into source-quoted decisions, changes, questions and handoffs, and roll up into a Team brief that replaces status meetings. Manual attach/import remains as a fallback.
 
 ## Boundaries
 
 - `frontend/src/`: React/TypeScript UI; only calls the REST API. Keep original messages, generated answers and people visually distinct.
 - `backend/app/auth.py`: accounts (scrypt passwords, session tokens), device tokens, local demo identities (local mode only) and revocable agent credentials.
-- `backend/app/config.py`: `COFORGE_MODE=local|hosted`. Hosted means accounts only, no demo identities, and no reading chat logs from the server's own disk.
+- `backend/app/config.py`: `COTASTE_MODE=local|hosted`. Hosted means accounts only, no demo identities, and no reading chat logs from the server's own disk.
 - `backend/app/accounts.py`: sign-up/login, invites, one-time pairing codes, device sync, and chats held for their owner's OK.
 - `backend/app/summaries.py`: summary contract, quote verification, incremental updates, Team brief, device summary endpoints and agent read endpoints.
+- `backend/app/conversations.py`: attach/sync, Ask. A question is answered by the asker's own API key, else by their own connected Claude Code (`pending_questions`, `/device/questions`, `/device/answer`), else by the project's key. Questions never enter the original coding thread or its summaries.
 - `backend/app/sample.py`: clearly fictional sample project for trying the product alone.
 - `backend/app/server.py`: single-process site (website + `/api`) for hosting; `scripts/serve.sh`, `scripts/share.sh`, `Dockerfile`, `DEPLOY.md`.
 - `backend/app/main.py`: manual snapshot, workspace and knowledge endpoints.

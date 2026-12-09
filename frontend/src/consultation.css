@@ -812,9 +812,9 @@
   color: #617a68;
 }
 .spin {
-  animation: coforge-spin 1.4s linear infinite;
+  animation: cotaste-spin 1.4s linear infinite;
 }
-@keyframes coforge-spin {
+@keyframes cotaste-spin {
   to {
     transform: rotate(360deg);
   }

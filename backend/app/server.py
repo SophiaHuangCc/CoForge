@@ -1,4 +1,4 @@
-"""One process serving the website and the API, for hosting CoForge for a team.
+"""One process serving the website and the API, for hosting CoTaste for a team.
 
     uvicorn app.server:site --host 0.0.0.0 --port 8010
 
@@ -11,7 +11,7 @@ from starlette.responses import FileResponse, PlainTextResponse
 from starlette.staticfiles import StaticFiles
 from .main import app
 
-DIST = Path(os.getenv('COFORGE_STATIC_DIR') or Path(__file__).resolve().parents[2] / 'frontend' / 'dist')
+DIST = Path(os.getenv('COTASTE_STATIC_DIR') or Path(__file__).resolve().parents[2] / 'frontend' / 'dist')
 
 
 class Site:

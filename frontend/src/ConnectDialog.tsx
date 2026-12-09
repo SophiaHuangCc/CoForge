@@ -21,7 +21,10 @@ export default function ConnectDialog({
   const [devices, setDevices] = useState<Device[]>([]);
   const [known, setKnown] = useState<Set<string> | null>(null);
   const [summarize, setSummarize] = useState(true);
-  const command = pairing ? pairing.command + (summarize ? " --summaries=claude" : "") : "";
+  const [newOnly, setNewOnly] = useState(false);
+  const command = pairing
+    ? pairing.command + (summarize ? " --summaries=claude" : "") + (newOnly ? " --new-only" : "")
+    : "";
   const [copied, setCopied] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -133,7 +136,16 @@ export default function ConnectDialog({
           <input type="checkbox" checked={summarize} onChange={(e) => setSummarize(e.target.checked)} />
           <span>
             Let my own Claude Code write AI summaries of my chats (uses my Claude subscription, no API key; skipped if
-            Claude Code isn’t installed). Change later with <code>python3 ~/.coforge/coforge.py summaries on|off</code>.
+            Claude Code isn’t installed). Change later with <code>python3 ~/.cotaste/cotaste.py summaries on|off</code>.
+          </span>
+        </label>
+      )}
+      {!fresh && (
+        <label className="check-row">
+          <input type="checkbox" checked={newOnly} onChange={(e) => setNewOnly(e.target.checked)} />
+          <span>
+            Start fresh: share only chats I start from now on. Without this, chats from the last 30 days that worked
+            in this repo are shared too, whichever account you connect with.
           </span>
         </label>
       )}
@@ -151,8 +163,8 @@ export default function ConnectDialog({
           first. From shared chats: what you and your agent wrote, paths of files the
           agent edited inside the repo, and recent commit messages. Not shared: tool output, hidden reasoning, chats
           that never worked in this repo. Common secrets are redacted.
-          You can unshare any chat later. The command also adds read-only CoForge tools to Claude Code and Codex, and
-          starts a small background sync. Run <code>python3 ~/.coforge/coforge.py disconnect</code> to stop.
+          You can unshare any chat later. The command also adds read-only CoTaste tools to Claude Code and Codex, and
+          starts a small background sync. Run <code>python3 ~/.cotaste/cotaste.py disconnect</code> to stop.
         </span>
       </div>
       {error && (

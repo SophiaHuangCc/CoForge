@@ -21,7 +21,7 @@ from app import db
 from app.main import app
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('coforge_connector', ROOT / 'clients' / 'coforge_connector.py')
+SPEC = importlib.util.spec_from_file_location('cotaste_connector', ROOT / 'clients' / 'cotaste_connector.py')
 connector = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(connector)
 
@@ -155,6 +155,29 @@ def test_chats_started_in_a_parent_folder_count_only_if_they_work_in_the_repo(tm
     assert result['messages'][0]['content'] == 'Fix the rice timer'
 
 
+def test_new_only_connections_skip_chats_started_before_connecting(tmp_path, monkeypatch):
+    """--new-only: an earlier chat stays private even when it gets new messages after connecting."""
+    import time
+    from datetime import datetime, timedelta, timezone
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    codex = tmp_path / 'codex'
+    monkeypatch.setenv('CODEX_HOME', str(codex))
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / 'claude'))
+    old = codex / 'sessions' / 'rollout-old.jsonl'
+    jsonl(old, [{'type': 'session_meta', 'payload': {'id': 'old', 'cwd': str(repo)}}])
+    time.sleep(1.1)
+    connected = time.time()
+    time.sleep(1.1)
+    new = codex / 'sessions' / 'rollout-new.jsonl'
+    jsonl(new, [{'type': 'session_meta', 'payload': {'id': 'new', 'cwd': str(repo)}}])
+    with old.open('a') as handle:  # the earlier chat continues after connecting
+        handle.write('{}\n')
+    day_ago = datetime.now(timezone.utc) - timedelta(days=1)
+    assert {path.name for _, path in connector.candidates(str(repo), day_ago)} == {'rollout-old.jsonl', 'rollout-new.jsonl'}
+    assert {path.name for _, path in connector.candidates(str(repo), day_ago, connected)} == {'rollout-new.jsonl'}
+
+
 def test_local_summaries_use_the_owners_claude_code(tmp_path, monkeypatch):
     """The connector runs the owner's `claude -p` with no tools and no saved session, outside the repo."""
     fake = tmp_path / 'claude'
@@ -213,9 +236,9 @@ def test_mcp_protocol_lists_read_only_tools():
     init = connector.mcp_dispatch({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}}, session)
     assert init['result']['protocolVersion'] == '2025-06-18'
     tools = connector.mcp_dispatch({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, session)['result']['tools']
-    assert {t['name'] for t in tools} == {'coforge_team_brief', 'coforge_search', 'coforge_read_conversation'}
+    assert {t['name'] for t in tools} == {'cotaste_team_brief', 'cotaste_search', 'cotaste_read_conversation'}
     assert all(t['annotations']['readOnlyHint'] for t in tools)
-    bad = connector.mcp_dispatch({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'coforge_search', 'arguments': {'path': '/etc'}}}, session)
+    bad = connector.mcp_dispatch({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'cotaste_search', 'arguments': {'path': '/etc'}}}, session)
     assert bad['error']['code'] == -32602
 
 
@@ -266,17 +289,17 @@ def test_two_computers_end_to_end(live_server, tmp_path):
     codex_log(computer / '.codex', repo)
     codex_log(computer / '.codex', computer / 'code' / 'private-side-project', session='unrelated-thread')
     claude_log(computer / '.claude', repo)
-    env = dict(os.environ, HOME=str(computer), COFORGE_HOME=str(computer / '.coforge'),
+    env = dict(os.environ, HOME=str(computer), COTASTE_HOME=str(computer / '.cotaste'),
                CODEX_HOME=str(computer / '.codex'), CLAUDE_CONFIG_DIR=str(computer / '.claude'), PATH='/usr/bin:/bin')
     # Exactly the website's one-liner, minus service/agent installation for the test.
     script = subprocess.run(['curl', '-fsSL', command.split("'")[1]], capture_output=True, text=True, check=True).stdout
     run = subprocess.run([python39(), '-', '--no-service', '--no-agents'], input=script, capture_output=True, text=True, cwd=str(repo), env=env, timeout=60)
     assert run.returncode == 0, run.stderr + run.stdout
     assert '2 chat(s) shared' in run.stdout, run.stdout
-    config = json.loads((computer / '.coforge' / 'config.json').read_text())
-    assert oct((computer / '.coforge' / 'config.json').stat().st_mode & 0o777) == '0o600'
-    assert config['links'][0]['workspace_name'] == 'Chirashi' and (computer / '.coforge' / 'coforge.py').exists()
-    assert '__COFORGE_PAIRING_CODE__' in (computer / '.coforge' / 'coforge.py').read_text()
+    config = json.loads((computer / '.cotaste' / 'config.json').read_text())
+    assert oct((computer / '.cotaste' / 'config.json').stat().st_mode & 0o777) == '0o600'
+    assert config['links'][0]['workspace_name'] == 'Chirashi' and (computer / '.cotaste' / 'cotaste.py').exists()
+    assert '__COTASTE_PAIRING_CODE__' in (computer / '.cotaste' / 'cotaste.py').read_text()
 
     # Sophia sees Weiwei's two chats from that folder only, plus the commit.
     shared = client.get(f'/workspaces/{wid}/conversations', headers=s).json()
@@ -289,7 +312,7 @@ def test_two_computers_end_to_end(live_server, tmp_path):
     with codex_path.open('a') as handle:
         handle.write(json.dumps({'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'id': 'u9',
                                  'content': [{'type': 'input_text', 'text': 'Add shiso too'}]}}) + '\n')
-    installed = str(computer / '.coforge' / 'coforge.py')
+    installed = str(computer / '.cotaste' / 'cotaste.py')
     again = subprocess.run([python39(), installed, 'sync'], capture_output=True, text=True, env=env, timeout=60)
     assert 'Shared 1 updated chat(s).' in again.stdout, again.stdout + again.stderr
     codex_chat = next(c for c in client.get(f'/workspaces/{wid}/conversations', headers=s).json() if c['provider'] == 'codex')
@@ -299,8 +322,8 @@ def test_two_computers_end_to_end(live_server, tmp_path):
     requests = [
         {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
         {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'coforge_search', 'arguments': {'query': 'rice seasoning'}}},
-        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'coforge_team_brief', 'arguments': {'days': 30}}},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'cotaste_search', 'arguments': {'query': 'rice seasoning'}}},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'cotaste_team_brief', 'arguments': {'days': 30}}},
     ]
     mcp = subprocess.run([python39(), installed, 'mcp'], input=''.join(json.dumps(r) + '\n' for r in requests),
                          capture_output=True, text=True, env=env, cwd=str(repo), timeout=60)

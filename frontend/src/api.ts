@@ -72,8 +72,8 @@ export function ago(value: string | null) {
 }
 
 /** A person's own Claude API key, kept only in this browser and sent with requests they make (never saved on the server). */
-const PERSONAL_KEY = "coforge-anthropic-key";
-const PERSONAL_MODEL = "coforge-anthropic-model";
+const PERSONAL_KEY = "cotaste-anthropic-key";
+const PERSONAL_MODEL = "cotaste-anthropic-model";
 export const PERSONAL_MODELS = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (balanced, recommended)" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest)" },
@@ -89,9 +89,9 @@ export function setPersonalKey(key: string, model: string) {
   if (key) localStorage.setItem(PERSONAL_KEY, key);
   else localStorage.removeItem(PERSONAL_KEY);
   localStorage.setItem(PERSONAL_MODEL, model);
-  window.dispatchEvent(new Event("coforge-tour"));
+  window.dispatchEvent(new Event("cotaste-tour"));
 }
 export function personalHeaders(): Record<string, string> {
   const { key, model } = personalKey();
-  return key ? { "X-CoForge-Provider-Key": key, "X-CoForge-Model": model } : {};
+  return key ? { "X-CoTaste-Provider-Key": key, "X-CoTaste-Model": model } : {};
 }

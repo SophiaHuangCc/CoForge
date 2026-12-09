@@ -138,7 +138,7 @@ guess. Be brief: teammates skim this. Write in the same language as the conversa
 
 
 def rate_ok():
-    limit = int(os.getenv('COFORGE_SUMMARY_LIMIT_PER_HOUR', '60'))
+    limit = int(os.getenv('COTASTE_SUMMARY_LIMIT_PER_HOUR', '60'))
     cutoff = time.monotonic() - 3600
     while _RECENT_CALLS and _RECENT_CALLS[0] < cutoff:
         _RECENT_CALLS.popleft()
@@ -192,7 +192,7 @@ def summary_input(conversation, messages, members, previous=None):
 def ai_summary(runtime, conversation, messages, members, previous=None):
     payload, omitted = summary_input(conversation, messages, members, previous)
     _RECENT_CALLS.append(time.monotonic())
-    text = answering.structured(runtime, INSTRUCTIONS, json.dumps(payload, ensure_ascii=False), SCHEMA, 'coforge_summary', max_tokens=16000)
+    text = answering.structured(runtime, INSTRUCTIONS, json.dumps(payload, ensure_ascii=False), SCHEMA, 'cotaste_summary', max_tokens=16000)
     try:
         result = Summary.model_validate_json(text)
     except ValueError:
@@ -280,7 +280,7 @@ def summarize(cid, force_ai=False, override=None, paid_by=None):
 
 def pending(now=None):
     """Conversations whose summary is missing or stale, after a quiet period for AI summaries."""
-    delay = float(os.getenv('COFORGE_SUMMARY_DELAY', '45'))
+    delay = float(os.getenv('COTASTE_SUMMARY_DELAY', '45'))
     now = now or datetime.now(timezone.utc)
     with connect() as db:
         rows = db.execute('''SELECT c.id,c.workspace_id,c.revision,c.synced_at,s.revision AS summary_revision,s.kind,s.error
@@ -305,7 +305,7 @@ def pending(now=None):
 
 async def summary_loop():
     while True:
-        await asyncio.sleep(float(os.getenv('COFORGE_SUMMARY_INTERVAL', '5')))
+        await asyncio.sleep(float(os.getenv('COTASTE_SUMMARY_INTERVAL', '5')))
         try:
             for cid in await asyncio.to_thread(pending):
                 await asyncio.to_thread(summarize, cid)
@@ -336,7 +336,7 @@ def conversation_summary(cid: str, uid=Depends(user)):
 
 @router.post('/conversations/{cid}/summary')
 def regenerate(cid: str, request: Request, uid=Depends(user)):
-    """Refresh one summary. With X-CoForge-Provider-Key the person clicking pays with their own key (used once, never stored)."""
+    """Refresh one summary. With X-CoTaste-Provider-Key the person clicking pays with their own key (used once, never stored)."""
     try:
         personal = answering.personal_runtime(request)
     except answering.ProviderError as failure:
@@ -495,7 +495,32 @@ class DeviceSummary(BaseModel):
     external_id: str = Field(min_length=1, max_length=200)
     message_count: int = Field(ge=1)
     model: str = Field(default='', max_length=80)
-    summary: Summary
+    summary: dict
+
+
+def fit_summary(raw):
+    """Trim an over-long summary to the contract's limits instead of refusing it, so a long chat is not
+    summarized again and again on its owner's subscription."""
+    out = dict(raw)
+    for key, limit in (('headline', 300), ('recap', 1500), ('since_last', 1200)):
+        if isinstance(out.get(key), str):
+            out[key] = out[key][:limit]
+    for key, limit in (('decisions', 12), ('changes', 12), ('open_questions', 10), ('handoffs', 10)):
+        items = []
+        for item in out.get(key) if isinstance(out.get(key), list) else []:
+            if isinstance(item, dict):
+                item = dict(item)
+                for field, size in (('text', 600), ('quote', 600), ('topic', 60), ('why', 400), ('to', 80)):
+                    if isinstance(item.get(field), str):
+                        item[field] = item[field][:size]
+                items.append(item)
+        out[key] = items[:limit]
+    if isinstance(out.get('next_steps'), list):
+        out['next_steps'] = out['next_steps'][:6]
+    try:
+        return Summary.model_validate(out)
+    except ValueError:
+        raise HTTPException(422, 'The summary did not follow the required format.') from None
 
 
 def owned_conversation(db, principal, provider, external_id):
@@ -530,7 +555,7 @@ def device_summary(data: DeviceSummary, principal: Principal = Depends(device)):
         messages = active_messages(db, conversation['id'])
         who = names(db, [principal.user_id])[principal.user_id]
     _, omitted = select_messages(messages)
-    result = finalize(data.summary, messages, omitted)  # the server still checks every quote
+    result = finalize(fit_summary(data.summary), messages, omitted)  # the server still checks every quote
     # A summary of fewer messages than the server now holds is kept but marked stale, so it is refreshed.
     current = data.message_count == conversation['message_count']
     revision = conversation['revision'] if current else conversation['revision'] - 1

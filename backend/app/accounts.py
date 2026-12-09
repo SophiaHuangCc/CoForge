@@ -30,7 +30,7 @@ from .conversation_sources import redact
 from .db import connect
 
 router = APIRouter()
-CONNECTOR = Path(__file__).resolve().parents[2] / 'clients' / 'coforge_connector.py'
+CONNECTOR = Path(__file__).resolve().parents[2] / 'clients' / 'cotaste_connector.py'
 _FAILURES = defaultdict(list)
 _FAILURE_LOCK = threading.Lock()
 
@@ -248,18 +248,18 @@ def connector_script(code: str, request: Request):
     with connect() as db:
         row = db.execute('SELECT * FROM pairing_codes WHERE code_hash=?', (digest(code),)).fetchone()
     if not row or row['used_at'] or row['expires_at'] <= now() or not re.fullmatch(r'cfp_[A-Za-z0-9_-]+', code):
-        return PlainTextResponse('raise SystemExit("CoForge: this connect command expired or was already used. '
+        return PlainTextResponse('raise SystemExit("CoTaste: this connect command expired or was already used. '
                                  'Open the project website and click Connect this computer for a new one.")\n',
                                  headers={'Cache-Control': 'no-store'})
     api_base = row['api_base'] or safe_api_base(request, None)
     source = CONNECTOR.read_text(encoding='utf-8')
-    source = source.replace('__COFORGE_SERVER__', json.dumps(api_base)[1:-1]).replace('__COFORGE_PAIRING_CODE__', code)
+    source = source.replace('__COTASTE_SERVER__', json.dumps(api_base)[1:-1]).replace('__COTASTE_PAIRING_CODE__', code)
     return PlainTextResponse(source, media_type='text/x-python', headers={'Cache-Control': 'no-store'})
 
 
 @router.get('/connector.py', response_class=PlainTextResponse)
 def connector_download():
-    """The same connector without a pairing code, for `coforge.py update`."""
+    """The same connector without a pairing code, for `cotaste.py update`."""
     return PlainTextResponse(CONNECTOR.read_text(encoding='utf-8'), media_type='text/x-python', headers={'Cache-Control': 'no-store'})
 
 
@@ -284,7 +284,9 @@ def exchange_code(data: DeviceExchange):
 def public_device(row, people, shared=0):
     return {'id': row['id'], 'user_id': row['user_id'], 'user_name': people.get(row['user_id'], row['user_id']), 'name': row['name'],
             'folder': row['folder'], 'created_at': row['created_at'], 'last_seen_at': row['last_seen_at'], 'last_sync_at': row['last_sync_at'],
-            'revoked': bool(row['revoked_at']), 'shared_conversations': shared}
+            'revoked': bool(row['revoked_at']), 'shared_conversations': shared,
+            # Checked in within the last minute to answer and summarize with its owner's Claude Code.
+            'claude_code': bool(row['agent_seen_at'] and row['agent_seen_at'] > now(timedelta(seconds=-60)))}
 
 
 @router.get('/workspaces/{wid}/devices')

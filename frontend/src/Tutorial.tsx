@@ -6,7 +6,7 @@ import type { Device } from "./conversationTypes";
 
 /** Steps a person has done, remembered per account in this browser. */
 type Step = "sample" | "source" | "ask" | "project" | "connect" | "summaries" | "invite" | "caughtup";
-const key = (uid: string) => `coforge-tour-${uid}`;
+const key = (uid: string) => `cotaste-tour-${uid}`;
 
 export function markStep(uid: string, step: Step) {
   if (!uid) return;
@@ -14,7 +14,7 @@ export function markStep(uid: string, step: Step) {
   if (done.has(step)) return;
   done.add(step);
   localStorage.setItem(key(uid), JSON.stringify([...done]));
-  window.dispatchEvent(new Event("coforge-tour"));
+  window.dispatchEvent(new Event("cotaste-tour"));
 }
 function doneSteps(uid: string) {
   return new Set<string>(JSON.parse(localStorage.getItem(key(uid)) || "[]"));
@@ -50,8 +50,8 @@ const STEPS: { id: Step; part: string; title: string; why: string; action: keyof
   {
     id: "ask",
     part: "Learn with sample data (5 minutes, just you)",
-    title: "Ask CoForge a question",
-    why: "For example “Why did we pick magic links?”. The answer cites the messages it used. Needs a model: add your own key in AI summaries (option 2) if the server has none.",
+    title: "Ask CoTaste a question",
+    why: "For example “Why did we pick magic links?”. The answer cites the messages it used. No API key needed once this computer is connected with your own Claude Code (step 5): it answers with your Claude subscription. Until then, Ask needs a key.",
     action: "ask",
     button: "Open Ask",
   },
@@ -75,7 +75,7 @@ const STEPS: { id: Step; part: string; title: string; why: string; action: keyof
     id: "summaries",
     part: "Set up your real team",
     title: "Choose how AI summaries are paid for",
-    why: "Recommended: your own Claude Code summarizes your chats (your subscription, no API key). Or keep a personal key in this browser for one-click summaries.",
+    why: "Recommended: your own Claude Code summarizes your chats and answers your questions (your subscription, no API key). This step completes by itself once your computer is connected that way. Or keep a personal key in this browser.",
     action: "summaries",
     button: "Open AI summaries",
   },
@@ -100,22 +100,26 @@ const STEPS: { id: Step; part: string; title: string; why: string; action: keyof
 export function useTour(uid: string, wid: string, hasSample: boolean, hasProject: boolean) {
   const [tick, setTick] = useState(0);
   const [connected, setConnected] = useState(false);
+  const [ownClaude, setOwnClaude] = useState(false);
   useEffect(() => {
     const update = () => setTick((t) => t + 1);
-    window.addEventListener("coforge-tour", update);
-    return () => window.removeEventListener("coforge-tour", update);
+    window.addEventListener("cotaste-tour", update);
+    return () => window.removeEventListener("cotaste-tour", update);
   }, []);
   useEffect(() => {
     if (!wid || wid.startsWith("sample-")) return;
     void api<Device[]>(`/workspaces/${wid}/devices`)
-      .then((rows) => setConnected(rows.some((d) => d.user_id === uid)))
+      .then((rows) => {
+        setConnected(rows.some((d) => d.user_id === uid));
+        setOwnClaude(rows.some((d) => d.user_id === uid && d.claude_code));
+      })
       .catch(() => undefined);
   }, [wid, uid, tick]);
   const done = doneSteps(uid);
   if (hasSample) done.add("sample");
   if (hasProject) done.add("project");
   if (connected) done.add("connect");
-  if (personalKey().key) done.add("summaries");
+  if (personalKey().key || ownClaude) done.add("summaries");
   return { done, count: STEPS.filter((s) => done.has(s.id)).length, total: STEPS.length };
 }
 
@@ -126,7 +130,7 @@ export function TourCard({ count, total, onOpen }: { count: number; total: numbe
       <span>
         <strong>Getting started</strong>
         <small>
-          {count === total ? "All done. Open the guide any time." : `${count} of ${total} steps · walk through CoForge`}
+          {count === total ? "All done. Open the guide any time." : `${count} of ${total} steps · walk through CoTaste`}
         </small>
       </span>
       <span className="tour-meter" aria-hidden>
@@ -148,9 +152,9 @@ export default function TutorialDialog({
   const parts = [...new Set(STEPS.map((s) => s.part))];
   const next = STEPS.find((s) => !done.has(s.id));
   return (
-    <Dialog title="Getting started with CoForge" wide onClose={onClose}>
+    <Dialog title="Getting started with CoTaste" wide onClose={onClose}>
       <p className="dialog-lead">
-        CoForge shares your team’s coding-agent chats and turns them into a daily brief, so you read a few lines instead of
+        CoTaste shares your team’s coding-agent chats and turns them into a daily brief, so you read a few lines instead of
         reviewing every diff or holding a status meeting. The loop: <strong>connect once</strong> →{" "}
         <strong>keep working with Codex or Claude Code as usual</strong> → <strong>teammates read the brief</strong>{" "}
         (and their agents can search it too).

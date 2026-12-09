@@ -174,7 +174,7 @@ export default function Brief({
               <div>
                 <strong>AI summaries are off for these chats</strong>
                 <p>
-                  Without a model, CoForge shows each chat’s first request and cannot extract decisions. Turn them on
+                  Without a model, CoTaste shows each chat’s first request and cannot extract decisions. Turn them on
                   under <em>AI summaries</em> in the sidebar (your own Claude Code, or your own key).
                 </p>
               </div>

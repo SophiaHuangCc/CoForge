@@ -73,7 +73,7 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (p: Person) => 
           <span className="brand-icon">
             <Layers size={24} />
           </span>
-          Co<span>Forge</span>
+          Co<span>Taste</span>
         </div>
         {invite ? (
           <div className="invite-banner">
@@ -92,8 +92,9 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (p: Person) => 
           and their agents decided.
         </h1>
         <p>
-          CoForge collects the Codex and Claude Code chats your team chooses to share, and
-          summarizes the decisions, code changes and handoffs, with links back to the exact message.
+          CoTaste collects the Codex and Claude Code chats your team chooses to share, and
+          summarizes the design decisions and the reasons behind them, plus code changes and handoffs, with links back
+          to the exact message.
         </p>
         <div className="auth-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "signin"} onClick={() => setTab("signin")}>

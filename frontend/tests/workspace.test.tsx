@@ -55,7 +55,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   // The getting-started guide opens once for a new account; most tests start past it.
-  for (const id of ["sophia", "weiwei"]) localStorage.setItem(`coforge-tour-opened-${id}`, "1");
+  for (const id of ["sophia", "weiwei"]) localStorage.setItem(`cotaste-tour-opened-${id}`, "1");
   window.history.replaceState(null, "", "/");
   authConfig = { mode: "local", demo: true, signup: true };
   devices = [];
@@ -347,9 +347,23 @@ it("retains a failed attachment preview and displays the server error", async ()
   ).toBeTruthy();
   expect(screen.getByRole("dialog")).toBeTruthy();
 });
+it("fills in the example question when Tab is pressed in the empty box", async () => {
+  const u = await enter();
+  await u.click(screen.getByRole("button", { name: "Ask CoTaste" }));
+  const box = screen.getByLabelText(
+    "What would you like to understand?",
+  ) as HTMLTextAreaElement;
+  await u.click(box);
+  await u.tab();
+  expect(box.value).toBe(box.placeholder);
+  expect(document.activeElement).toBe(box);
+  await u.tab();
+  expect(document.activeElement).not.toBe(box);
+  expect(box.value).toBe(box.placeholder);
+});
 it("requires a configured model and supports private setup for both providers", async () => {
   const u = await enter();
-  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.click(screen.getByRole("button", { name: "Ask CoTaste" }));
   await u.type(
     screen.getByLabelText("What would you like to understand?"),
     "Why PostgreSQL?",
@@ -357,7 +371,7 @@ it("requires a configured model and supports private setup for both providers", 
   expect(
     (
       screen
-        .getAllByRole("button", { name: "Ask CoForge" })
+        .getAllByRole("button", { name: "Ask CoTaste" })
         .find((e) => e.className === "primary") as HTMLButtonElement
     ).disabled,
   ).toBe(true);
@@ -398,14 +412,14 @@ it("requires a configured model and supports private setup for both providers", 
 it("answers a teammate question here, opens evidence, and supports followups", async () => {
   configured = true;
   const u = await enter();
-  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.click(screen.getByRole("button", { name: "Ask CoTaste" }));
   await u.type(
     screen.getByLabelText("What would you like to understand?"),
     "Why PostgreSQL?",
   );
   await u.click(
     screen
-      .getAllByRole("button", { name: "Ask CoForge" })
+      .getAllByRole("button", { name: "Ask CoTaste" })
       .find((e) => e.className === "primary")!,
   );
   expect(
@@ -424,7 +438,7 @@ it("answers a teammate question here, opens evidence, and supports followups", a
   );
   await u.click(
     screen
-      .getAllByRole("button", { name: "Ask CoForge" })
+      .getAllByRole("button", { name: "Ask CoTaste" })
       .find((e) => e.className === "primary")!,
   );
   await waitFor(() => expect(questions.length).toBe(2));
@@ -506,14 +520,14 @@ it("reuses the request ID when retrying the same failed question", async () => {
     }
     return original(input, init);
   });
-  await u.click(screen.getByRole("button", { name: "Ask CoForge" }));
+  await u.click(screen.getByRole("button", { name: "Ask CoTaste" }));
   await u.type(
     screen.getByLabelText("What would you like to understand?"),
     "Why PostgreSQL?",
   );
   const submit = () =>
     screen
-      .getAllByRole("button", { name: "Ask CoForge" })
+      .getAllByRole("button", { name: "Ask CoTaste" })
       .find((e) => e.className === "primary")!;
   await u.click(submit());
   await screen.findByText("Provider timed out");
@@ -566,14 +580,19 @@ it("connects a computer with one command and notices when it checks in", async (
     "curl -fsSL 'http://localhost/api/connect/cfp_code' | python3 - --summaries=claude",
   );
   // Summaries by the person's own Claude Code are opt-out.
-  await u.click(within(d).getByRole("checkbox"));
+  await u.click(within(d).getByRole("checkbox", { name: /write AI summaries/ }));
   expect(within(d).getByLabelText("Connect command").textContent).toBe(
     "curl -fsSL 'http://localhost/api/connect/cfp_code' | python3 -",
+  );
+  // Starting fresh keeps chats from before connecting private.
+  await u.click(within(d).getByRole("checkbox", { name: /Start fresh/ }));
+  expect(within(d).getByLabelText("Connect command").textContent).toBe(
+    "curl -fsSL 'http://localhost/api/connect/cfp_code' | python3 - --new-only",
   );
   const pair = captured.find((c) => c.path.endsWith("/devices/pair"));
   expect(pair.data.api_base).toBe(window.location.origin + "/api");
   devices = [
-    { id: "d1", user_id: "sophia", user_name: "Sophia Huang", name: "Sophia's MacBook", folder: "coforge", created_at: "", last_seen_at: null, last_sync_at: null },
+    { id: "d1", user_id: "sophia", user_name: "Sophia Huang", name: "Sophia's MacBook", folder: "cotaste", created_at: "", last_seen_at: null, last_sync_at: null },
   ];
   expect(await within(d).findByText("Sophia's MacBook is connected.", {}, { timeout: 4000 })).toBeTruthy();
 });
@@ -620,18 +639,18 @@ it("formats code blocks in messages without rendering HTML", async () => {
 });
 
 it("walks a new person through the getting-started guide", async () => {
-  localStorage.removeItem("coforge-tour-opened-sophia");
+  localStorage.removeItem("cotaste-tour-opened-sophia");
   const u = userEvent.setup();
   render(<App />);
   await u.click(await screen.findByRole("button", { name: "Continue as Sophia Huang" }));
-  const guide = await screen.findByRole("dialog", { name: "Getting started with CoForge" });
+  const guide = await screen.findByRole("dialog", { name: "Getting started with CoTaste" });
   expect(within(guide).getByText("Open the sample project")).toBeTruthy();
   expect(within(guide).getByText("Connect this computer")).toBeTruthy();
   await u.click(within(guide).getByRole("button", { name: /Open AI summaries/ }));
   const pay = await screen.findByRole("dialog", { name: "AI summaries: who pays?" });
   await u.type(within(pay).getByLabelText("Your Claude API key"), "sk-ant-mine");
   await u.click(within(pay).getByRole("button", { name: "Save" }));
-  expect(localStorage.getItem("coforge-anthropic-key")).toBe("sk-ant-mine");
+  expect(localStorage.getItem("cotaste-anthropic-key")).toBe("sk-ant-mine");
   expect(within(pay).getByText("Saved in this browser.")).toBeTruthy();
   await u.click(within(pay).getByRole("button", { name: /close/i }));
   expect(screen.getByRole("button", { name: /Getting started/ }).textContent).toMatch(/[1-9] of 8 steps/);

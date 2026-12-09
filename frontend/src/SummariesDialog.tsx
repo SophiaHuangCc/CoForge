@@ -36,13 +36,13 @@ export default function SummariesDialog({
         <section>
           <Laptop size={20} />
           <div>
-            <strong>1 · Your own Claude Code writes summaries of your chats (recommended)</strong>
+            <strong>1 · Your own Claude Code writes summaries and answers your questions (recommended)</strong>
             <p>
               Your connected computer asks your Claude Code to summarize your chats after they go quiet for a minute or
               two, using your existing Claude subscription. No API key. Each person pays for their own chats. Turn it on
               when connecting (the box is checked by default), or on a computer that is already connected run:
             </p>
-            <code className="block-code">python3 ~/.coforge/coforge.py summaries on --model=sonnet</code>
+            <code className="block-code">python3 ~/.cotaste/cotaste.py summaries on --model=sonnet</code>
             <button className="text-button" onClick={onConnect}>
               Open Connect this computer
             </button>
