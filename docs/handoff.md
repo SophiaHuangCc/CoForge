@@ -5,10 +5,10 @@ The current app shares specific existing conversations and answers teammate ques
 ## Current implementation
 
 - Conversations: discover local Codex/Claude logs, preview and explicitly attach a selected thread; watch for visible-message updates or import one JSON snapshot.
-- Ask CoForge: separate OpenAI or Anthropic model API, scoped source retrieval, exact-quote citations and shared follow-up history.
+- Ask CoTaste: separate OpenAI or Anthropic model API, scoped source retrieval, exact-quote citations and shared follow-up history.
 - People: local demo membership and identity switching. Removing a source owner pauses their imports.
 - Keys remain in backend memory; project/source/answer data is in SQLite. Original agent conversations are never modified.
-- Legacy publishing APIs remain for compatibility. Their old UI components and unused frontend types were removed. The downloaded `coforge-client/` directory is local-only; maintained client source is `clients/`.
+- Legacy publishing APIs remain for compatibility. Their old UI components and unused frontend types were removed. The downloaded `cotaste-client/` directory is local-only; maintained client source is `clients/`.
 
 ## Next work
 

@@ -30,7 +30,7 @@ def main():
     with connect() as db:
         if not db.execute("SELECT id FROM workspaces WHERE id='demo-workspace'").fetchone():
             created = True
-            db.execute('INSERT INTO workspaces VALUES(?,?,?)', ('demo-workspace','CoForge','Synthetic collaboration examples. No real teammate activity.'))
+            db.execute('INSERT INTO workspaces VALUES(?,?,?)', ('demo-workspace','CoTaste','Synthetic collaboration examples. No real teammate activity.'))
             db.executemany('INSERT INTO memberships VALUES(?,?,?)', [('demo-workspace','sophia','owner'),('demo-workspace','weiwei','member')])
             for uid,title,source,transcript in EXAMPLES:
                 sid = str(uuid.uuid4())

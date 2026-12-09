@@ -50,7 +50,7 @@ import type {
 } from "./conversationTypes";
 import "./style.css";
 import "./consultation.css";
-import "./coforge.css";
+import "./cotaste.css";
 
 type View = "brief" | "conversations" | "ask" | "people";
 type Modal = "attach" | "model" | "project" | "connect" | "summaries" | "tour" | null;
@@ -191,7 +191,7 @@ export default function App() {
   // Open the guide once for a new account, or whenever the link has ?tutorial.
   useEffect(() => {
     if (!me || boot) return;
-    const seen = `coforge-tour-opened-${me.id}`;
+    const seen = `cotaste-tour-opened-${me.id}`;
     const asked = new URLSearchParams(window.location.search).has("tutorial");
     if (asked || (!localStorage.getItem(seen) && tour.count === 0)) {
       localStorage.setItem(seen, "1");
@@ -466,7 +466,7 @@ export default function App() {
       setOffset(0);
       setView("conversations");
       setNotice(
-        "Conversation attached. Your teammates can now inspect its messages and ask CoForge about it.",
+        "Conversation attached. Your teammates can now inspect its messages and ask CoTaste about it.",
       );
       await refresh();
     } catch (e) {
@@ -477,8 +477,8 @@ export default function App() {
   }
   function openModel() {
     setError("");
-    setModelProvider(settings.provider || "openai");
-    setModelID(settings.model || "");
+    setModelProvider(settings.own_agent ? "openai" : settings.provider || "openai");
+    setModelID(settings.own_agent ? "" : settings.model || "");
     setModelIDs([]);
     setModelKey("");
     setModal("model");
@@ -537,7 +537,8 @@ export default function App() {
     setView("ask");
     setCid(null);
     try {
-      const data = await api<Question>(`/workspaces/${wid}/questions`, {
+      type Waiting = { id: string; status: string; error: string | null; question: Question | null };
+      let data = await api<Question | Waiting>(`/workspaces/${wid}/questions`, {
         headers: personalHeaders(),
         ...json("POST", {
           question: text,
@@ -546,6 +547,16 @@ export default function App() {
           request_id: requestID,
         }),
       });
+      // Answered by the asker's own Claude Code: the connected computer picks the question up within seconds.
+      while ("status" in data) {
+        if (data.status === "done" && data.question) data = data.question;
+        else if (data.status === "failed")
+          throw new Error(data.error || "Your Claude Code could not answer. Ask again.");
+        else {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          data = await api<Waiting>(`/workspaces/${wid}/questions/pending/${data.id}`);
+        }
+      }
       if (me) markStep(me.id, "ask");
       if (projectScope.current !== target) return;
       pendingRequest.current = null;
@@ -658,7 +669,7 @@ export default function App() {
     return (
       <div className="login-screen">
         <Layers size={30} />
-        <p>Opening CoForge…</p>
+        <p>Opening CoTaste…</p>
       </div>
     );
   if (!me)
@@ -678,10 +689,10 @@ export default function App() {
           <span className="brand-icon">
             <Layers size={21} />
           </span>
-          Co<span>Forge</span>
+          Co<span>Taste</span>
         </a>
         <div className="workspace-switch">
-          <span className="workspace-avatar">CF</span>
+          <span className="workspace-avatar">CT</span>
           <div>
             <label htmlFor="project">PROJECT WORKSPACE</label>
             <select
@@ -708,7 +719,7 @@ export default function App() {
             [
               { id: "brief", label: "Team brief", icon: Newspaper },
               { id: "conversations", label: "Conversations", icon: BookOpen },
-              { id: "ask", label: "Ask CoForge", icon: Sparkles },
+              { id: "ask", label: "Ask CoTaste", icon: Sparkles },
               { id: "people", label: "People", icon: Users },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -808,7 +819,7 @@ export default function App() {
             )}
           </div>
           <div className="row">
-            <span className="alpha-pill">{hosted ? "CoForge" : "CoForge · local"}</span>
+            <span className="alpha-pill">{hosted ? "CoTaste" : "CoTaste · local"}</span>
             <button
               className="icon-button"
               aria-label="Refresh project"
@@ -933,7 +944,7 @@ export default function App() {
                     <div>
                       <strong>“Why did we choose that approach?”</strong>
                       <p>
-                        Ask CoForge to connect the dots across your team’s
+                        Ask CoTaste to connect the dots across your team’s
                         shared conversations.
                       </p>
                     </div>
@@ -1220,7 +1231,7 @@ export default function App() {
                       <h1>The context behind the answer.</h1>
                       <p>
                         Ask about the conversations shared with this project.
-                        CoForge answers here and links to supporting messages;
+                        CoTaste answers here and links to supporting messages;
                         the original threads stay untouched.
                       </p>
                     </div>
@@ -1244,16 +1255,20 @@ export default function App() {
                       <strong>
                         {personalKey().key
                           ? `Your API key · ${personalKey().model}`
-                          : settings.configured
-                            ? `${settings.provider === "openai" ? "OpenAI" : "Anthropic"} · ${settings.model}`
-                            : "No answering model yet"}
+                          : settings.own_agent
+                            ? "Your own Claude Code · no API key"
+                            : settings.configured
+                              ? `${settings.provider === "openai" ? "OpenAI" : "Anthropic"} · ${settings.model}`
+                              : "No answering model yet"}
                       </strong>
                       <p>
                         {personalKey().key
                           ? "Your questions are paid with the key saved in this browser. Answers are visible to project members."
-                          : settings.configured
-                            ? "Questions use selected excerpts from the conversations you choose. Answers are visible to project members."
-                            : "Answering needs a model. Add your own Claude key (you pay only for your questions), or the project owner configures one."}
+                          : settings.own_agent
+                            ? "Your connected computer answers with your Claude subscription, usually in 10 to 40 seconds. The question runs separately, so it never appears in your coding chats or their summaries. Answers are visible to project members."
+                            : settings.configured
+                              ? "Questions use selected excerpts from the conversations you choose. Answers are visible to project members."
+                              : "Answering needs a model. Connect this computer with your own Claude Code (your subscription, no API key), add your own Claude key, or the project owner configures one."}
                       </p>
                     </div>
                     {!settings.configured && !personalKey().key && (
@@ -1288,6 +1303,20 @@ export default function App() {
                           value={question}
                           maxLength={6000}
                           onChange={(e) => setQuestion(e.target.value)}
+                          onKeyDown={(e) => {
+                            // Tab on an empty box accepts the example question.
+                            if (
+                              e.key === "Tab" &&
+                              !e.shiftKey &&
+                              !e.altKey &&
+                              !e.ctrlKey &&
+                              !e.metaKey &&
+                              !question
+                            ) {
+                              e.preventDefault();
+                              setQuestion(e.currentTarget.placeholder);
+                            }
+                          }}
                           placeholder="What did Sophia work on, and why did she choose that approach?"
                           required
                         />
@@ -1326,9 +1355,14 @@ export default function App() {
                             ) : (
                               <Send size={15} />
                             )}{" "}
-                            {asking ? "Reading the sources…" : "Ask CoForge"}
+                            {asking ? "Reading the sources…" : "Ask CoTaste"}
                           </button>
                         </div>
+                        {error && !asking && (
+                          <p className="error-text ask-error">
+                            No answer was saved: {error}
+                          </p>
+                        )}
                         {previous && (
                           <div className="followup-note">
                             Following up on the last answer.
@@ -1351,7 +1385,7 @@ export default function App() {
                           <BookOpen size={28} />
                           <h3>Attach a source first.</h3>
                           <p>
-                            CoForge can only answer from conversations that have
+                            CoTaste can only answer from conversations that have
                             been shared with this project.
                           </p>
                           <button className="secondary" onClick={openAttach}>
@@ -1376,7 +1410,11 @@ export default function App() {
                         <div className="answer-loading" role="status">
                           <Sparkles size={20} className="spin" />
                           <div>
-                            <strong>Consulting your shared sources…</strong>
+                            <strong>
+                              {settings.own_agent && !personalKey().key
+                                ? "Your own Claude Code is reading the shared sources…"
+                                : "Consulting your shared sources…"}
+                            </strong>
                             <p>{pendingQuestion}</p>
                             <small>
                               Your original coding agents are not being resumed
@@ -1408,7 +1446,7 @@ export default function App() {
                                 <div className="row between">
                                   <span>
                                     <Sparkles size={15} />
-                                    CoForge answer
+                                    CoTaste answer
                                   </span>
                                   <small>
                                     {q.provider === "openai"
@@ -1616,7 +1654,7 @@ export default function App() {
             </>
           )}
           <footer>
-            <span>CoForge · your conversations, shared understanding</span>
+            <span>CoTaste · your conversations, shared understanding</span>
             <span>
               {hosted ? "Team server" : "Local server"} · {conversations.length} shared conversations
             </span>
@@ -1635,7 +1673,7 @@ export default function App() {
       {modal === "summaries" && me && (
         <SummariesDialog
           uid={me.id}
-          serverModel={settings.configured ? settings.model : null}
+          serverModel={settings.configured && !settings.own_agent ? settings.model : null}
           onClose={() => setModal(null)}
           onConnect={() => setModal("connect")}
         />
@@ -1695,7 +1733,7 @@ export default function App() {
         >
           <p>
             {hosted
-              ? "Most people never need this: Connect this computer shares chats automatically and keeps them updated. Use this only to import a one-off JSON export (for example from a tool CoForge does not read)."
+              ? "Most people never need this: Connect this computer shares chats automatically and keeps them updated. Use this only to import a one-off JSON export (for example from a tool CoTaste does not read)."
               : "Choose the actual conversation you want your project to consult. For automatic sharing from any computer, use Connect this computer."}
           </p>
           <div className="attach-tabs">
@@ -1998,12 +2036,18 @@ export default function App() {
       )}
       {modal === "model" && (
         <Dialog
-          title="Choose how CoForge answers"
+          title="Choose how CoTaste answers"
           onClose={() => {
             if (!busy) closeModal();
           }}
         >
           <p>
+            {settings.own_agent && (
+              <strong>
+                You don’t need this: your connected Claude Code already answers your questions with your Claude
+                subscription. An API key here is only for teammates who have not connected a computer.{" "}
+              </strong>
+            )}
             The answering model consults shared messages when a teammate asks a
             question. It does not resume your original coding agent or modify
             its conversation.
@@ -2123,7 +2167,7 @@ export default function App() {
                 maxLength={100}
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder="e.g. CoForge"
+                placeholder="e.g. CoTaste"
               />
             </label>
             <label>

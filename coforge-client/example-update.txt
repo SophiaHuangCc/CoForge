@@ -1,0 +1,3 @@
+Goal: Keep our team aligned.
+Decision: Preserve source evidence for shared decisions.
+Question: What should we review next?

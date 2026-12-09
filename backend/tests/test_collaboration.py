@@ -152,7 +152,7 @@ def test_client_bundle_is_portable_and_contains_no_credentials(client):
     result=client.get('/client/download')
     assert result.status_code==200 and result.headers['content-type']=='application/zip'
     with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
-        assert set(archive.namelist())=={'coforge-client/context_agent.py','coforge-client/context_mcp.py','coforge-client/outbox.py','coforge-client/README.txt','coforge-client/example-update.txt'}
+        assert set(archive.namelist())=={'cotaste-client/context_agent.py','cotaste-client/context_mcp.py','cotaste-client/outbox.py','cotaste-client/README.txt','cotaste-client/example-update.txt'}
         assert all(not name.startswith('/') and '..' not in name for name in archive.namelist())
         assert b'local-demo-token' not in b''.join(archive.read(name) for name in archive.namelist())
     agent=connection(client,workspace(client))

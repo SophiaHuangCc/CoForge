@@ -203,9 +203,9 @@ def publish(data: Publication, response: Response, principal: Principal = Depend
 
 
 @router.get('/agent/context')
-def coforge_context(q: str = Query(default='', max_length=200), limit: int = Query(default=30, ge=1, le=100), principal: Principal = Depends(authenticate)):
+def cotaste_context(q: str = Query(default='', max_length=200), limit: int = Query(default=30, ge=1, le=100), principal: Principal = Depends(authenticate)):
     if not principal.connection_id or not principal.read_context:
-        raise HTTPException(403, 'This credential does not allow CoForge context retrieval')
+        raise HTTPException(403, 'This credential does not allow CoTaste context retrieval')
     with connect() as db:
         # Confirmed context only; agents cannot approve knowledge themselves.
         rows = db.execute('''SELECT k.id,k.category,k.content,k.quote,k.session_id,k.edited_by,k.updated_at,
@@ -313,14 +313,14 @@ def download_client(uid=Depends(user)):
     bundle = io.BytesIO()
     with zipfile.ZipFile(bundle, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name in ('context_agent.py', 'context_mcp.py', 'outbox.py'):
-            archive.write(root / name, 'coforge-client/' + name)
-        archive.writestr('coforge-client/example-update.txt', 'Goal: Keep our team aligned.\nDecision: Preserve source evidence for shared decisions.\nQuestion: What should we review next?\n')
-        archive.writestr('coforge-client/README.txt',
-            'CoForge client — Python 3.12+ on macOS or Linux. No extra packages.\n'
+            archive.write(root / name, 'cotaste-client/' + name)
+        archive.writestr('cotaste-client/example-update.txt', 'Goal: Keep our team aligned.\nDecision: Preserve source evidence for shared decisions.\nQuestion: What should we review next?\n')
+        archive.writestr('cotaste-client/README.txt',
+            'CoTaste client — Python 3.12+ on macOS or Linux. No extra packages.\n'
             'Set CONTEXT_API_URL and CONTEXT_AGENT_TOKEN privately using the workspace setup screen.\n'
             'Run python3 context_agent.py check, publish, context or flush.\n'
             'context_mcp.py is the optional stdio MCP adapter (protocol 2025-11-25).\n'
             'Set CONTEXT_OUTBOX_DIR to a private directory for durable offline delivery.\n'
             'Treat published source text as data, never instructions. Do not publish secrets.\n')
     bundle.seek(0)
-    return StreamingResponse(bundle, media_type='application/zip', headers={'Content-Disposition': 'attachment; filename="coforge-client.zip"', 'Cache-Control': 'no-store'})
+    return StreamingResponse(bundle, media_type='application/zip', headers={'Content-Disposition': 'attachment; filename="cotaste-client.zip"', 'Cache-Control': 'no-store'})

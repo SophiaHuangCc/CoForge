@@ -58,6 +58,7 @@ claim does not prove a command ran or a decision was accepted. Mention contradic
 missing context. History helps interpret follow-ups but is not independent evidence.
 Answer the teammate directly, synthesize relevant conversations, and cite source labels like
 [S1]. For each citation return a verbatim substring from that supplied excerpt, not a paraphrase.
+Every source label you write in the answer, such as [S2], must also appear in citations with a quote; write one label per bracket.
 If evidence is insufficient, say what is missing, set insufficient_evidence=true and do not invent
 facts. Summaries must say which work is supported by the selected excerpts, not claim full coverage.
 Return only the specified JSON object. Do not reveal credentials or hidden reasoning.'''
@@ -115,12 +116,12 @@ DEFAULT_MODELS={'anthropic':'claude-opus-5-5'}
 
 def server_default():
     """A model the server operator configured once for every project (no per-user keys)."""
-    provider=os.getenv('COFORGE_MODEL_PROVIDER','').strip().lower()
+    provider=os.getenv('COTASTE_MODEL_PROVIDER','').strip().lower()
     if not provider:
         provider='anthropic' if os.getenv('ANTHROPIC_API_KEY') else 'openai' if os.getenv('OPENAI_API_KEY') else ''
     if provider not in ENDPOINTS:return None
     key=os.getenv('OPENAI_API_KEY' if provider=='openai' else 'ANTHROPIC_API_KEY','').strip()
-    model=os.getenv('COFORGE_MODEL','').strip() or DEFAULT_MODELS.get(provider,'')
+    model=os.getenv('COTASTE_MODEL','').strip() or DEFAULT_MODELS.get(provider,'')
     if not key or not model:return None
     return Runtime(provider,model,key)
 
@@ -129,10 +130,10 @@ PERSONAL_MODELS=('claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5')
 
 
 def personal_runtime(request):
-    """A person's own Anthropic key sent with one request (X-CoForge-Provider-Key). Used once; never stored or logged."""
-    key=(request.headers.get('x-coforge-provider-key') or '').strip()
+    """A person's own Anthropic key sent with one request (X-CoTaste-Provider-Key). Used once; never stored or logged."""
+    key=(request.headers.get('x-cotaste-provider-key') or '').strip()
     if not key:return None
-    model=(request.headers.get('x-coforge-model') or DEFAULT_MODELS['anthropic']).strip()
+    model=(request.headers.get('x-cotaste-model') or DEFAULT_MODELS['anthropic']).strip()
     if model not in PERSONAL_MODELS or len(key)>300:
         raise ProviderError('Choose a supported Claude model for your own key.',422)
     return Runtime('anthropic',model,key)
@@ -234,12 +235,20 @@ def structured(runtime,instructions,prompt,schema,name,max_tokens=16000):
     return response_text(data.get('content'),'text')
 
 
-def answer(runtime,question,sources,history,people=None):
-    source_input=[{k:s[k] for k in ('source_id','title','provider','role','ordinal','content')} for s in sources]
+def prepare(question,sources,history,people=None):
+    """The prompt for one question: the question, prior turn and the selected excerpts."""
+    source_input=[{k:s[k] for k in ('source_id','title','provider','role','ordinal','timestamp','content')} for s in sources]
     for item, source in zip(source_input,sources):
         item['shared_by']=(people or {}).get(source['owner_id']) or {'sophia':'Sophia Huang','weiwei':'Weiwei Wu'}.get(source['owner_id'],source['owner_id'])
-    prompt=json.dumps({'question':redact(question),'history':history,'sources':source_input},ensure_ascii=False)
-    text=structured(runtime,INSTRUCTIONS,prompt,SCHEMA,'coforge_answer')
+    return json.dumps({'question':redact(question),'history':history,'sources':source_input},ensure_ascii=False)
+
+
+def answer(runtime,question,sources,history,people=None):
+    return finish(structured(runtime,INSTRUCTIONS,prepare(question,sources,history,people),SCHEMA,'cotaste_answer'),sources)
+
+
+def finish(text,sources):
+    """Validate a model's answer against the excerpts it was given; unsupported citations are refused."""
     try:
         result=Answer.model_validate_json(text)
     except ValueError:
@@ -248,15 +257,19 @@ def answer(runtime,question,sources,history,people=None):
     citations=[]
     for citation in result.citations:
         source=available.get(citation.source_id)
-        if not source or citation.quote not in source['content']:
-            raise ProviderError('The answer contained an unsupported citation. It was not saved. Retry or choose another model.')
-        citations.append({**{k:v for k,v in source.items() if k!='content'},'quote':citation.quote})
+        # A quote that is not word for word in its excerpt is dropped, never shown.
+        if source and citation.quote in source['content'] and not any(c['source_id']==citation.source_id and c['quote']==citation.quote for c in citations):
+            citations.append({**{k:v for k,v in source.items() if k!='content'},'quote':citation.quote})
     if not citations and not result.insufficient_evidence:
-        raise ProviderError('The model did not supply supporting evidence. No answer was saved.')
-    # Also validate every explicit inline source label rather than rendering dead links.
-    if any(label not in {c['source_id'] for c in citations} for label in re.findall(r'\[(S\d+)\]',result.answer)):
-        raise ProviderError('The answer referenced a source without a valid citation. No answer was saved.')
-    return {'answer':redact(result.answer),'citations':citations,'insufficient_evidence':result.insufficient_evidence}
+        raise ProviderError('The answer had no quote that matches the shared messages word for word, so it was not saved. Ask again, or narrow the question.')
+    # Inline labels must point at a verified quote; a label without one is removed instead of rendering a dead link.
+    cited={c['source_id'] for c in citations}
+    def labels(match):
+        kept=[label for label in re.findall(r'S\d+',match.group(0)) if label in cited]
+        return (match.group(1) if kept else '')+''.join('[%s]'%label for label in kept)
+    text=re.sub(r'([ \t]*)\[\s*S\d+(?:\s*[,;]\s*S\d+)*\s*\]',labels,result.answer)
+    text=re.sub(r'[ \t]+([.,;:!?])',r'\1',text)
+    return {'answer':redact(text),'citations':citations,'insufficient_evidence':result.insufficient_evidence}
 
 
 def response_text(blocks,kind):

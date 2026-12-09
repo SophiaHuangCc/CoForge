@@ -1,5 +1,5 @@
 {
-  "folders": [{ "name": "CoForge", "path": "." }],
+  "folders": [{ "name": "CoTaste", "path": "." }],
   "settings": {
     "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
     "files.exclude": { "**/__pycache__": true, "**/.pytest_cache": true },

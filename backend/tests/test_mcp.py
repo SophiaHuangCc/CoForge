@@ -23,7 +23,7 @@ def test_mcp_lifecycle_and_tool_discovery():
     server=mcp.Server(FakeClient())
     assert call(server,'tools/list')['error']['code']==-32002
     server=ready();names=[t['name'] for t in call(server,'tools/list')['result']['tools']]
-    assert names==['check_connection','get_coforge_context','publish_update']
+    assert names==['check_connection','get_cotaste_context','publish_update']
     assert call(server,'server/discover')['error']['code']==-32601
     assert call(server,'ping')['result']=={}
 
@@ -31,10 +31,10 @@ def test_mcp_publish_context_and_validation():
     server=ready()
     result=call(server,'tools/call',{'name':'publish_update','arguments':{'thread_id':'t','update_id':'u','title':'x','content':'Decision: Keep evidence.'}})['result']
     assert result['isError'] is False and 'Keep evidence' in result['content'][0]['text']
-    result=call(server,'tools/call',{'name':'get_coforge_context','arguments':{'query':'source evidence'}})['result']
+    result=call(server,'tools/call',{'name':'get_cotaste_context','arguments':{'query':'source evidence'}})['result']
     assert 'source+evidence' in result['content'][0]['text']
     assert call(server,'tools/call',{'name':'publish_update','arguments':{'content':'x'}})['error']['code']==-32602
-    assert call(server,'tools/call',{'name':'get_coforge_context','arguments':{'query':'x','workspace_id':'other'}})['error']['code']==-32602
+    assert call(server,'tools/call',{'name':'get_cotaste_context','arguments':{'query':'x','workspace_id':'other'}})['error']['code']==-32602
     assert call(server,'tools/call',{'name':'unknown'})['error']['code']==-32602
     assert server.dispatch([])['error']['code']==-32600
 

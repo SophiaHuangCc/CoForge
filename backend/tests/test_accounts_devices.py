@@ -72,7 +72,7 @@ def test_accounts_and_invites(api):
 
 
 def test_hosted_mode_refuses_demo_identities(api, monkeypatch):
-    monkeypatch.setenv('COFORGE_MODE', 'hosted')
+    monkeypatch.setenv('COTASTE_MODE', 'hosted')
     assert api.get('/auth/config').json() == {'mode': 'hosted', 'demo': False, 'signup': True}
     assert api.post('/auth/demo-session', json={'user_id': 'sophia'}).status_code == 404
     assert api.get('/workspaces', headers={'Authorization': 'Bearer local-demo-token'}).status_code == 401
@@ -80,7 +80,7 @@ def test_hosted_mode_refuses_demo_identities(api, monkeypatch):
     wid = api.post('/workspaces', json={'name': 'P'}, headers=headers).json()['id']
     assert api.get(f'/workspaces/{wid}/local-conversations', headers=headers).status_code == 404
     assert api.post(f'/workspaces/{wid}/conversations/attach', json={'source_id': 'x', 'share_with_project': True}, headers=headers).status_code == 404
-    monkeypatch.setenv('COFORGE_SIGNUP', 'closed')
+    monkeypatch.setenv('COTASTE_SIGNUP', 'closed')
     assert api.post('/auth/signup', json={'name': 'A', 'email': 'a@example.com', 'password': 'password1'}).status_code == 403
 
 
@@ -236,7 +236,7 @@ def test_sample_project_lets_one_person_try_everything(api):
     assert len(members) == 3
     for m in members:
         if m['user_id'] != me_id:
-            email = m['user_id'] + '@sample.coforge.invalid'
+            email = m['user_id'] + '@sample.cotaste.invalid'
             assert api.post('/auth/login', json={'email': email, 'password': '!'}).status_code == 401
     other, _ = account(api, 'Someone Else', 'else@example.com')
     assert api.get(f'/workspaces/{wid}/brief', headers=other).status_code == 403
@@ -274,6 +274,14 @@ def test_owner_claude_code_writes_summaries_and_server_checks_quotes(api):
     stored = api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 3,
                                                                'model': 'claude-sonnet-5-5', 'summary': SUMMARY}).json()
     assert stored == {'stored': True, 'current': True, 'dropped': 1}
+    # An over-long summary is trimmed to the limits, not refused.
+    long = dict(SUMMARY, recap='r' * 5000, next_steps=['step'] * 20)
+    assert api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 3,
+                                                             'model': 'claude-sonnet-5-5', 'summary': long}).json()['stored'] is True
+    assert api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 3,
+                                                             'summary': {'headline': 'x'}}).status_code == 422
+    api.post('/device/summary', headers=device, json={'provider': 'codex', 'external_id': 'thread-1', 'message_count': 3,
+                                                      'model': 'claude-sonnet-5-5', 'summary': SUMMARY})
     cid = api.get(f'/workspaces/{wid}/conversations', headers=sophia).json()[0]['id']
     summary = api.get(f'/conversations/{cid}/summary', headers=sophia).json()['summary']
     assert summary['kind'] == 'ai' and summary['model'] == "claude-sonnet-5-5 · Weiwei Wu's Claude Code"
@@ -308,12 +316,12 @@ def test_one_click_summary_is_paid_by_the_person_who_clicks(api, monkeypatch):
         return httpx.Response(200, json={'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': json.dumps(SUMMARY)}]})
 
     monkeypatch.setattr(answering, 'client', lambda: httpx.Client(transport=httpx.MockTransport(handle)))
-    mine = dict(sophia, **{'X-CoForge-Provider-Key': 'sk-ant-sophias-own', 'X-CoForge-Model': 'claude-sonnet-5-5'})
+    mine = dict(sophia, **{'X-CoTaste-Provider-Key': 'sk-ant-sophias-own', 'X-CoTaste-Model': 'claude-sonnet-5-5'})
     r = api.post(f'/conversations/{cid}/summary', headers=mine)
     assert r.status_code == 200, r.text
     assert seen == [('sk-ant-sophias-own', 'claude-sonnet-5-5')]
     assert r.json()['summary']['model'] == "claude-sonnet-5-5 · Sophia Huang's API key"
-    bad = dict(mine, **{'X-CoForge-Model': 'gpt-4'})
+    bad = dict(mine, **{'X-CoTaste-Model': 'gpt-4'})
     assert api.post(f'/conversations/{cid}/summary', headers=bad).status_code == 422
     # The key is not remembered: the automatic loop has no model afterwards.
     assert answering.runtime(wid, None) is None
@@ -371,3 +379,58 @@ def test_each_summary_update_is_kept_as_a_timeline(api):
     assert len(api.get(f'/conversations/{cid}/timeline', headers=sophia).json()['entries']) == 2
     other, _ = account(api, 'Outsider', 'out@example.com')
     assert api.get(f'/conversations/{cid}/timeline', headers=other).status_code == 403
+
+
+def test_questions_are_answered_by_the_askers_own_claude_code(api):
+    """No API key anywhere: the asker's connected computer answers, and the server checks the citations."""
+    wid, weiwei, sophia, _, _ = team(api)
+    device = pair(api, wid, weiwei)
+    api.post('/device/sync', json={'conversations': [CHAT]}, headers=device)
+    ask = lambda headers, rid, text='Which fish did Weiwei choose?': api.post(
+        f'/workspaces/{wid}/questions', headers=headers, json={'question': text, 'conversation_ids': [], 'request_id': rid})
+    # Until a computer checks in, there is nothing to answer with.
+    assert api.get(f'/workspaces/{wid}/answering', headers=weiwei).json()['configured'] is False
+    assert ask(weiwei, 'r0').status_code == 409
+    assert api.get('/device/questions', headers=device).json() == {'questions': []}
+    status = api.get(f'/workspaces/{wid}/answering', headers=weiwei).json()
+    assert status['configured'] and status['own_agent'] and status['provider'] == 'claude-code'
+    assert api.get(f'/workspaces/{wid}/devices', headers=weiwei).json()[0]['claude_code'] is True
+    # Sophia has not connected a computer, so Weiwei's Claude Code does not answer for her.
+    assert api.get(f'/workspaces/{wid}/answering', headers=sophia).json()['configured'] is False
+    assert ask(sophia, 'r1').status_code == 409
+
+    waiting = ask(weiwei, 'r2')
+    assert waiting.status_code == 202 and waiting.json()['status'] == 'pending'
+    pid = waiting.json()['id']
+    assert ask(weiwei, 'r2').json()['id'] == pid  # asking twice does not queue twice
+    assert api.get(f'/workspaces/{wid}/questions/pending/{pid}', headers=sophia).status_code == 404
+    spec = api.get('/device/questions', headers=device).json()['questions'][0]
+    assert spec['id'] == pid and spec['input']['question'] == 'Which fish did Weiwei choose?'
+    source = next(s for s in spec['input']['sources'] if 'Salmon and toro' in s['content'] and s['role'] == 'user')
+    assert api.get('/device/questions', headers=device).json() == {'questions': []}  # handed out once
+    assert api.get(f'/workspaces/{wid}/questions/pending/{pid}', headers=weiwei).json()['status'] == 'running'
+    # An invented quote is refused, and asking again retries.
+    bad = {'answer': 'Tuna [%s].' % source['source_id'], 'insufficient_evidence': False,
+           'citations': [{'source_id': source['source_id'], 'quote': 'I like tuna'}]}
+    refused = api.post('/device/answer', headers=device, json={'id': pid, 'answer': bad}).json()
+    assert refused['saved'] is False and 'word for word' in refused['error']
+    assert api.get(f'/workspaces/{wid}/questions/pending/{pid}', headers=weiwei).json()['status'] == 'failed'
+    assert api.get(f'/workspaces/{wid}/questions', headers=weiwei).json() == []
+    retry = ask(weiwei, 'r2').json()
+    assert retry['status'] == 'pending' and retry['id'] != pid
+    spec = api.get('/device/questions', headers=device).json()['questions'][0]
+    # Someone else's computer cannot answer it.
+    other = pair(api, wid, sophia)
+    # One good quote is enough: a misquote and labels without a verified quote are dropped, not shown.
+    good = {'answer': 'Salmon and toro [%s], served plain [S31] [S30, %s].' % (source['source_id'], source['source_id']), 'insufficient_evidence': False,
+            'citations': [{'source_id': source['source_id'], 'quote': 'I like Salmon and toro'},
+                          {'source_id': source['source_id'], 'quote': 'served plain'}]}
+    assert api.post('/device/answer', headers=other, json={'id': spec['id'], 'answer': good}).status_code == 404
+    assert api.post('/device/answer', headers=device, json={'id': spec['id'], 'model': 'claude-sonnet-5-5', 'answer': good}).json() == {'saved': True}
+    done = api.get(f"/workspaces/{wid}/questions/pending/{spec['id']}", headers=weiwei).json()
+    assert done['status'] == 'done' and done['question']['provider'] == 'claude-code' and done['question']['model'] == 'claude-sonnet-5-5'
+    assert [c['quote'] for c in done['question']['citations']] == ['I like Salmon and toro']
+    assert done['question']['answer'] == 'Salmon and toro [%s], served plain [%s].' % (source['source_id'], source['source_id'])
+    # The answer is in the project's shared history; the question never became a conversation or a summary.
+    assert [q['answer'] for q in api.get(f'/workspaces/{wid}/questions', headers=sophia).json()] == [done['question']['answer']]
+    assert len(api.get(f'/workspaces/{wid}/conversations', headers=sophia).json()) == 1

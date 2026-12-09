@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put your CoForge team server on a public https link for testers, using a free
+# Put your CoTaste team server on a public https link for testers, using a free
 # Cloudflare quick tunnel (no account needed). Your laptop must stay on and awake.
 #   bash scripts/share.sh        start (or reuse) the tunnel, then run the server
 #   bash scripts/share.sh stop   close the public link
@@ -25,7 +25,7 @@ else
  echo $! >"$STATE/pid"
  URL=""
  for _ in $(seq 1 60); do
-  URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$STATE/log" | head -1 || true)"
+  URL="$(grep -aEo 'https://[a-z0-9-]+\.trycloudflare\.com' "$STATE/log" | head -1 || true)"
   [ -n "$URL" ] && break
   sleep 1
  done
@@ -37,4 +37,4 @@ echo "  Public link for testers:  $URL"
 echo "  Guided tour:              $URL/?tutorial"
 echo "  (stop the link with: bash scripts/share.sh stop)"
 echo ""
-COFORGE_PUBLIC_URL="$URL" bash "$ROOT/scripts/serve.sh"
+COTASTE_PUBLIC_URL="$URL" bash "$ROOT/scripts/serve.sh"

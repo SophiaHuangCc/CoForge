@@ -178,7 +178,7 @@
   {
     "id": "CF-23",
     "title": "Align interface with conversation consultation",
-    "description": "Conversations, Ask CoForge and People replace token setup, labeled publishing and mandatory knowledge review as the main workflow.",
+    "description": "Conversations, Ask CoTaste and People replace token setup, labeled publishing and mandatory knowledge review as the main workflow.",
     "status": "Done",
     "priority": "High",
     "assignee": "Unassigned"

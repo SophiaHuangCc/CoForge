@@ -1,4 +1,4 @@
-"""A sample project so one person can try CoForge alone.
+"""A sample project so one person can try CoTaste alone.
 
 POST /workspaces/sample creates a private project that the caller owns, with two
 fictional teammates (they cannot sign in), three shared coding conversations,
@@ -20,7 +20,7 @@ from .summaries import store_summary
 
 router = APIRouter()
 SAMPLE_PREFIX = 'sample-'
-DESCRIPTION = 'Sample project with fictional teammates, made for trying CoForge. Nothing here is real.'
+DESCRIPTION = 'Sample project with fictional teammates, made for trying CoTaste. Nothing here is real.'
 
 
 def ago(**delta):
@@ -140,7 +140,7 @@ def create_sample(uid=Depends(user)):
         for key, name in (('maya', 'Maya Chen (sample)'), ('leo', 'Leo Park (sample)')):
             pid = 'sample-user-' + uuid.uuid4().hex[:12]
             # '!' is not a valid password hash, so sample teammates can never sign in.
-            db.execute('INSERT INTO users(id,email,name,password_hash) VALUES(?,?,?,?)', (pid, pid + '@sample.coforge.invalid', name, '!'))
+            db.execute('INSERT INTO users(id,email,name,password_hash) VALUES(?,?,?,?)', (pid, pid + '@sample.cotaste.invalid', name, '!'))
             people[key] = pid
         db.execute('INSERT INTO workspaces VALUES(?,?,?)', (wid, 'Sample: Trip planner app', DESCRIPTION))
         db.execute('INSERT INTO memberships VALUES(?,?,?)', (wid, uid, 'owner'))

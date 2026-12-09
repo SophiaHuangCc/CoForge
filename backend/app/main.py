@@ -33,7 +33,7 @@ async def lifespan(app):
             try:await task
             except asyncio.CancelledError:pass
 
-app = FastAPI(title='CoForge', lifespan=lifespan)
+app = FastAPI(title='CoTaste', lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
 app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:5173','http://localhost:5173'], allow_methods=['GET','POST','PATCH','PUT','DELETE'], allow_headers=['Authorization','Content-Type'])
 @app.exception_handler(RequestValidationError)
