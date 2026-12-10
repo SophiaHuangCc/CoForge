@@ -87,18 +87,27 @@ def test_activity_migration_recovers_only_known_first_shares(client):
         assert [r['day'] for r in con.execute('SELECT day FROM chat_activity_days WHERE conversation_id=?', (cid,))] == ['2025-07-02']
 
 
-def test_local_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkeypatch):
+@pytest.mark.parametrize('source', ['local', 'hosted'])
+def test_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkeypatch, source):
     wid = team(client)
     other = workspace(client)
     make_chat(client, wid, 'Demo chat', [event('The team shared a chat.')])
     runtime = answering.Runtime('openrouter', 'example/test', 'synthetic-secret')
-    monkeypatch.setattr(client.app.state, 'project_brief_models', {wid: runtime}, raising=False)
+    if source == 'local':
+        monkeypatch.setattr(client.app.state, 'project_brief_models', {wid: runtime}, raising=False)
+    else:
+        monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
+        monkeypatch.setenv('COFORGE_BRIEF_MODEL', runtime.model)
+        monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', runtime.key)
     calls = []
 
     def complete(model, instructions, prompt, schema, name, **kwargs):
-        assert model is runtime and name == 'coforge_project_brief'
-        source = json.loads(prompt)['sources'][0]
+        assert model == runtime
         calls.append(name)
+        if name == 'coforge_project_decisions':
+            return json.dumps({'decisions': []})
+        assert name == 'coforge_project_brief'
+        source = json.loads(prompt)['sources'][0]
         return json.dumps({'text': 'The team shared a chat.', 'citations': [
             {'source_id': source['source_id'], 'quote': source['content']}]})
 
@@ -112,7 +121,31 @@ def test_local_summary_model_is_scoped_to_one_project_and_its_summaries(client, 
     assert client.post(f'/workspaces/{wid}/progress').status_code == 409
     result = client.post(f'/workspaces/{wid}/brief', headers=PEER)
     assert result.status_code == 200 and result.json()['model'] == runtime.model
-    assert calls == ['coforge_project_brief']
+    decisions = client.post(f'/workspaces/{wid}/decisions', headers=PEER)
+    assert decisions.status_code == 200 and decisions.json()['model'] == runtime.model
+    question = client.post(f'/workspaces/{wid}/questions', headers=PEER,
+                           json={'question': 'What did we share?', 'request_id': 'scoped-model-test'})
+    assert question.status_code == 409
+    assert calls == ['coforge_project_brief', 'coforge_project_decisions']
+
+
+def test_saved_settings_take_precedence_over_hosted_summary_key(client, monkeypatch):
+    wid = workspace(client)
+    monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
+    monkeypatch.setenv('COFORGE_BRIEF_MODEL', 'example/brief')
+    monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', 'synthetic-brief-key')
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    route = f'/workspaces/{wid}/answering'
+    monkeypatch.setattr(answering, 'models', lambda *_: ['example/saved'])
+    saved = {'provider': 'openai', 'model': 'example/saved', 'api_key': 'synthetic-saved-key'}
+    assert client.put(route, json=saved).status_code == 200
+    assert client.get(route).json()['model'] == saved['model']
+    assert 'brief_model' not in client.get(route).json()
+    answering.forget(wid)  # Losing an explicit key on restart must not switch billing accounts.
+    missing = client.post(f'/workspaces/{wid}/brief')
+    assert missing.status_code == 409 and 'Choose an AI model' in missing.json()['detail']
+    assert client.delete(route).status_code == 200
+    assert client.get(route).json()['brief_model'] == 'example/brief'
 
 
 @pytest.fixture
