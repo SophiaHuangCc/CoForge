@@ -5,7 +5,7 @@ services:
     plan: starter
     branch: main
     rootDir: coforge
-    autoDeployTrigger: checksPass
+    autoDeployTrigger: 'off'
     buildCommand: bash scripts/setup.sh
     startCommand: COFORGE_HOST=0.0.0.0 COFORGE_PORT="$PORT" COFORGE_ALLOWED_HOSTS="$RENDER_EXTERNAL_HOSTNAME" bash scripts/serve.sh
     healthCheckPath: /api/ready

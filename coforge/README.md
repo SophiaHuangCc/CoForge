@@ -52,7 +52,7 @@ You stay in control of what you shared. Pausing stops updates. Unsharing hides a
 
 ## Limits
 
-The expo runs locally with two accounts. A hosted release needs a connected host. Passwords have no reset flow, the database runs on one machine, and local chat formats can change. Redaction is best effort. [Known limits](docs/shared-history.md#known-limits)
+Two accounts can run locally for rehearsal. The hosted expo runs on Render with a persistent SQLite database. Passwords have no reset flow, the database runs on one machine, and local chat formats can change. Redaction is best effort. [Hosted release evidence](docs/final-project-evidence.md#verification-record) · [Known limits](docs/shared-history.md#known-limits)
 
 ## Development
 
