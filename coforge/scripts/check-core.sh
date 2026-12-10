@@ -11,6 +11,8 @@ export COVERAGE_FILE="$OUT/.coverage"
 "$PY" -m coverage run --branch --source=app -m pytest -q --junitxml="$OUT/backend.xml" \
   tests/test_local_workspace.py tests/test_project_context.py tests/test_openrouter.py tests/test_agent_pairings.py \
   tests/test_agent_setup.py tests/test_mcp.py \
+  tests/test_client.py::test_download_handles_chunked_export_with_origin_byte_count \
+  tests/test_client.py::test_interrupted_or_invalid_download_leaves_prior_snapshot_intact \
   tests/test_project_delete.py tests/test_project_roles.py \
   tests/test_two_computers.py::test_mcp_download_saves_complete_private_snapshots_on_the_requesting_computer
 "$PY" -m coverage report > "$OUT/backend-coverage.txt"
