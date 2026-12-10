@@ -6,7 +6,7 @@ oversized snapshot is refused rather than silently sampling away a teammate.
 """
 import json
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -183,6 +183,20 @@ def _metadata(raw):
         return json.loads(raw) if raw else None
     except (ValueError, TypeError):
         return None
+
+
+@router.get('/workspaces/{wid}/activity')
+def project_activity(wid: str, uid=Depends(user)):
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=364)
+    with connect() as db:
+        db.execute('BEGIN')
+        _project(db, wid, uid)
+        days = db.execute("""SELECT a.day,COUNT(*) AS chats FROM conversations c
+            JOIN chat_activity_days a ON a.conversation_id=c.id
+            WHERE c.workspace_id=? AND c.state!='detached' AND a.day BETWEEN ? AND ?
+            GROUP BY a.day ORDER BY a.day""", (wid, start.isoformat(), end.isoformat())).fetchall()
+    return {'start': start.isoformat(), 'end': end.isoformat(), 'days': [dict(day) for day in days]}
 
 
 @router.get('/workspaces/{wid}/history/export')

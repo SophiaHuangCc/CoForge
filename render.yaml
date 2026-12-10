@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: coforge
+    runtime: python
+    plan: starter
+    branch: main
+    rootDir: coforge
+    autoDeployTrigger: checksPass
+    buildCommand: bash scripts/setup.sh
+    startCommand: COFORGE_HOST=0.0.0.0 COFORGE_PORT="$PORT" COFORGE_ALLOWED_HOSTS="$RENDER_EXTERNAL_HOSTNAME" bash scripts/serve.sh
+    healthCheckPath: /api/ready
+    disk:
+      name: project-history
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_PATH
+        value: /var/data/coforge.db
+      - key: COFORGE_SIGNUP_CODE
+        generateValue: true
+      - key: NODE_VERSION
+        value: "22"

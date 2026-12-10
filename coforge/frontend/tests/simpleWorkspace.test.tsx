@@ -119,6 +119,7 @@ beforeEach(() => {
       devices[wid] = [...(devices[wid] || []), device];
       return reply({ ...device, token: "synthetic-scoped-token" }, 201);
     }
+    if (path === `/workspaces/${wid}/activity`) return reply({ start: "2025-12-11", end: "2026-12-10", days: [] });
     if (path === `/workspaces/${wid}/members`) return reply([...members]);
     if (method === "PATCH" && path === `/workspaces/${wid}/members/sophia`) {
       const updated = { ...members[1], role: body.role };

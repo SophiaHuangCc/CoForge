@@ -8,6 +8,8 @@ Double-click [Start CoForge.command](Start%20CoForge.command), or run `python3 s
 
 Open a project to share selected chats, see a short update on the goal and current progress, or generate **Decisions by topic** from all collaborators’ shared chats in that project. Each decision links to its source.
 
+The project calendar shows which days collaborators shared or updated chats. Select a square to see the daily count. Each chat counts once per UTC day.
+
 To carry the full context into another agent, say **“Download project context”** in Codex or Claude Code with the CoForge skill and MCP connection installed. It saves the same plain-text history as **Download project context** on the website. [Agent setup](docs/shared-history.md#download-project-context-in-your-agent)
 
 Real chat access starts off. To connect the separate demo project, open the same folder in Codex and Claude Code and launch with `python3 scripts/workspace.py --project /path/to/demo-project`. [Local workspace guide](docs/local-workspace.md)
@@ -54,7 +56,7 @@ The expo runs locally with two accounts. A hosted release needs a connected host
 
 ## Development
 
-Every PR to `main` and every merge into it runs **Project checks**. It exercises the four demo features and builds the website. CI uses synthetic chats and makes zero model API calls. [Presentation bullets, test evidence and deployment](docs/final-project-evidence.md)
+Every PR to `main` and every merge into it runs **Project checks**. It exercises the four demo features, builds the website and restarts the team server with a temporary SQLite database. CI uses synthetic chats and makes zero model API calls. [Presentation bullets, test evidence and deployment](docs/final-project-evidence.md)
 
 After `bash scripts/setup.sh`, install the QA tools with `.venv/bin/python -m pip install -r qa/requirements.txt`. With Node 22 and Chrome installed, run `bash scripts/check-core.sh` for the PR check or `bash scripts/check.sh` for the complete backend and UI suites.
 
