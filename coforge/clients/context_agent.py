@@ -118,10 +118,15 @@ class Client:
         """Stream the website's full project snapshot into this connector's private downloads."""
         with self._response('GET', '/agent/history/export', timeout=120,
                             failure_message='Could not download the complete project history. Check the connection and retry.') as response:
-            size = response.headers.get('Content-Length', '')
+            # A hosting proxy can replace Content-Length with chunked framing.
+            sizes = (response.headers.get_all('X-CoForge-Export-Bytes', [])
+                     + response.headers.get_all('Content-Length', []))
             if (response.status != 200 or response.headers.get('Content-Range') is not None
                     or not response.headers.get('Content-Type') or response.headers.get_content_type() != 'text/plain'
-                    or len(size) > 20 or not size.isascii() or not size.isdecimal()):
+                    or not sizes or any(len(s) > 20 or not s.isascii() or not s.isdecimal() for s in sizes)):
+                raise ClientError('CoForge did not return a complete text export. Check the server version.')
+            size = int(sizes[0])
+            if any(int(s) != size for s in sizes[1:]):
                 raise ClientError('CoForge did not return a complete text export. Check the server version.')
             directory = coforge_home().absolute() / 'downloads'
             partial = None
@@ -132,7 +137,7 @@ class Client:
                     while chunk := response.read(64 * 1024):
                         file.write(chunk)
                     written = file.tell()
-                if not written or written != int(size):
+                if not written or written != size:
                     raise ClientError('The project download was incomplete. Request it again.')
                 destination = partial.with_suffix('.txt')
                 os.link(partial, destination)  # Publish only completed files, without overwriting a previous download.

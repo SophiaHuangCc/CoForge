@@ -277,6 +277,7 @@ def _history_export(wid, uid, cid=None, *, device_id=None):
         output.seek(0)
         return StreamingResponse(iter(lambda: output.read(64 * 1024), b''), media_type='text/plain',
                                  headers={'Content-Disposition': disposition, 'Content-Length': str(byte_count),
+                                          'X-CoForge-Export-Bytes': str(byte_count),
                                           'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
                                  background=BackgroundTask(output.close))
     except BaseException:

@@ -129,11 +129,28 @@ def stub():
     server.shutdown();server.server_close()
 
 
+def test_download_handles_chunked_export_with_origin_byte_count(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv('COFORGE_HOME', str(tmp_path))
+    stub.export_response = (200, {
+        'Content-Type': 'text/plain', 'Transfer-Encoding': 'chunked', 'X-CoForge-Export-Bytes': '13',
+    }, b'7\r\nshared \r\n6\r\nchats.\r\n0\r\n\r\n')
+    client = client_module.Client(f'http://127.0.0.1:{stub.server_address[1]}', 'synthetic-token')
+    result = client.download_project_context()
+    assert result['bytes'] == 13
+    assert Path(result['path']).read_bytes() == b'shared chats.'
+
+
 @pytest.mark.parametrize('status,headers,body', [
     (200, {'Content-Type': 'text/plain', 'Content-Length': '90000'}, b'This snapshot was interrupted.'),
     (200, {'Content-Type': 'text/html', 'Content-Length': '7'}, b'<html/>'),
     (200, {'Content-Length': '7'}, b'unknown'),
     (200, {'Content-Type': 'text/plain'}, b'unknown length'),
+    (200, {'Content-Type': 'text/plain', 'Content-Length': '4', 'X-CoForge-Export-Bytes': '5'}, b'only'),
+    (200, {'Content-Type': 'text/plain', 'X-CoForge-Export-Bytes': 'oops'}, b'invalid length'),
+    (200, {'Content-Type': 'text/plain', 'Transfer-Encoding': 'chunked', 'X-CoForge-Export-Bytes': '8'},
+     b'4\r\nonly\r\n0\r\n\r\n'),
+    (200, {'Content-Type': 'text/plain', 'Transfer-Encoding': 'chunked', 'X-CoForge-Export-Bytes': '4'},
+     b'4\r\nonly\r\n'),
     (200, {'Content-Type': 'text/plain', 'Content-Length': 'oops'}, b'unknown length'),
     (200, {'Content-Type': 'text/plain', 'Content-Length': '0'}, b''),
     (206, {'Content-Type': 'text/plain', 'Content-Length': '4', 'Content-Range': 'bytes 0-3/20'}, b'only'),

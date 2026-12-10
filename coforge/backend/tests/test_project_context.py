@@ -203,6 +203,7 @@ def test_device_history_export_matches_website_within_its_project(client, monkey
         assert exported.status_code == website.status_code == 200
         assert exported.headers['content-type'].startswith('text/plain')
         assert int(exported.headers['content-length']) == len(exported.content)
+        assert int(exported.headers['x-coforge-export-bytes']) == len(exported.content)
         assert exported.headers['cache-control'] == 'no-store'
         assert exported.content == website.content
         assert all(text in exported.text for text in expected)
