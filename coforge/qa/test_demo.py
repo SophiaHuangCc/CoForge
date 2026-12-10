@@ -89,7 +89,7 @@ def test_project_from_chat_picker_to_agent(site):
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel="chrome")
         weiwei = browser.new_page()
-        sophia = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
+        sophia = browser.new_page(has_touch=True, permissions=["clipboard-read", "clipboard-write"])
         claude = "Synthetic — reviewing shared context"
         codex = "Synthetic — sharing project context"
         sign_in_and_share(weiwei, url, "weiwei", accounts["weiwei"], claude)
@@ -125,8 +125,11 @@ def test_project_from_chat_picker_to_agent(site):
         output.mkdir(exist_ok=True)
         sophia.screenshot(path=output / "synthetic-project.png", full_page=True)
         sophia.set_viewport_size({"width": 390, "height": 844})
+        previous = calendar.locator('[data-index="363"]')
+        previous.tap()
+        expect(previous).to_have_attribute("aria-selected", "true")
         today.scroll_into_view_if_needed()
-        today.click()
+        today.tap()
         expect(today).to_have_attribute("aria-selected", "true")
         assert sophia.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         calendar.screenshot(path=output / "synthetic-activity-mobile.png")

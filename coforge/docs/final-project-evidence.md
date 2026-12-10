@@ -3,7 +3,7 @@
 ## Two bullets for the presentation
 
 - One GitHub check exercises chat sharing, cited summaries, decisions by topic and agent access. The first verified PR run took **75 seconds** with two synthetic accounts and **zero model API calls**. [GitHub run](https://github.com/SophiaHuangCc/CoForge/actions/runs/48555479460)
-- We restart the release server in CI and verify that its saved project survives. The deployment configuration releases green changes to a connected host. [Restart test](../qa/test_release.py) · [Deployment configuration](https://github.com/SophiaHuangCc/CoForge/blob/weiwei/project-activity-release/render.yaml)
+- We restart the release server in CI and verify that its saved project survives. The deployment configuration releases green changes to a connected host. [Restart test](../qa/test_release.py) · [Deployment PR](https://github.com/SophiaHuangCc/CoForge/pull/3)
 
 ## What the demo proves
 
@@ -14,7 +14,7 @@
 | Decisions by topic | Click **Find decisions** to see the choices the team made and open their evidence. | Rows need distinct topics and verifiable quotations. A discussion containing only options can return an empty table. [Decision tests](../backend/tests/test_project_context.py) · [Provider adapter tests](../backend/tests/test_openrouter.py) |
 | Agent access | Copy one setup prompt into Codex or Claude Code, then ask it to download project context. | A single-use code grants read-only access for one user and project. A real MCP process saves the same shared history as the website. Expired or reused codes fail. [Pairing](../backend/tests/test_agent_pairings.py) · [Installation](../backend/tests/test_agent_setup.py) · [MCP export](../backend/tests/test_two_computers.py) |
 
-The project activity calendar shows one year of shared chat contributions. Each square counts distinct chats first shared or updated with new content that UTC day. Polls, retries and repeated submissions of the same chat on the same day add nothing. A removed share disappears from the totals. Older databases retain the known first-share date for each chat. Recording daily changes begins with the calendar release. The chart supports touch and keyboard navigation. [Calendar](../frontend/src/ProjectActivity.tsx) · [Activity tests](../backend/tests/test_project_context.py)
+The project activity calendar shows one year of shared chat contributions. Each square counts distinct chats first shared or updated with new content that UTC day. Polls, retries and repeated submissions of the same chat on the same day add nothing. A removed share disappears from the totals. Older databases retain the known first-share date for each chat. Recording daily changes begins with the calendar release. The chart supports touch and keyboard navigation. [Synthetic demo screenshot](evidence/synthetic-project-calendar.png) · [Activity tests](../backend/tests/test_project_context.py)
 
 ## Software design and AI tools
 
@@ -44,5 +44,6 @@ GitHub reports the result automatically. At the time of this draft, `main` has n
 | Evidence | Result |
 | --- | --- |
 | GitHub, feature PR | The job ran for 75 seconds from runner start to finish. The first green run had uploaded no evidence because the output directory was hidden. We fixed the upload, made a missing bundle fail the check, and verified the rerun published it. [PR](https://github.com/SophiaHuangCc/CoForge/pull/2) · [Verified run and artifact](https://github.com/SophiaHuangCc/CoForge/actions/runs/48555479460) |
-| Local fast check with calendar | 116 backend tests, 41 UI tests, and two end-to-end checks passed. The selected Python tests measured 56% combined statement and branch coverage across the backend. Chrome checked the owner switch, the keyboard calendar, and the mobile layout. [Backend scope](../scripts/check-core.sh) · [Browser test](../qa/test_demo.py) |
+| Local fast check with calendar | 143 backend tests, 41 UI tests and two end-to-end checks passed. The selected Python tests measured 66% combined statement and branch coverage across the backend. Chrome checked the owner switch, keyboard navigation and touch selection at phone width. [Backend scope](../scripts/check-core.sh) · [Browser test](../qa/test_demo.py) |
+| Database review | The complete suite caught two test assumptions in the calendar migration. The deletion test now compares every stored row including composite-key tables, and the upgrade test checks schema version 9. Both suites now run on every PR. [Deletion tests](../backend/tests/test_project_delete.py) · [Migration tests](../backend/tests/test_project_roles.py) |
 | Hosted configuration | The Blueprint passed Render's published JSON schema. The local account-server restart passed with a temporary persistent database. There is no connected hosting service or public rollout receipt. [Schema](https://render.com/schema/render.yaml.json) |

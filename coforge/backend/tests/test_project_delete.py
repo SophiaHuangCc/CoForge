@@ -1,5 +1,6 @@
 """Project deletion over synthetic temporary stores; never live data or providers."""
 import concurrent.futures
+from collections import Counter
 from contextlib import contextmanager
 import gc
 import json
@@ -64,7 +65,9 @@ def populated(client, source_path):
 def snapshot():
     with db.connect() as connection:
         tables = [row['name'] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-        return {table: [dict(row) for row in connection.execute(f'SELECT * FROM "{table}" ORDER BY rowid')] for table in tables}
+        # Compare every stored row, including tables with a composite primary
+        # key and no SQLite rowid. Duplicate rows must also retain their count.
+        return {table: Counter(tuple(row) for row in connection.execute(f'SELECT * FROM "{table}"')) for table in tables}
 
 
 @pytest.mark.parametrize('role', ['owner', 'admin'])
