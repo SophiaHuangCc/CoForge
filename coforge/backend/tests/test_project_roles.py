@@ -182,7 +182,7 @@ def test_membership_migration_preserves_existing_rows_data_and_foreign_keys_unde
         ]
         assert tuple(connection.execute('SELECT * FROM workspaces').fetchone()) == ('original', 'Existing project', 'Preserved description')
         assert connection.execute('PRAGMA foreign_key_check').fetchall() == []
-        assert connection.execute('PRAGMA user_version').fetchone()[0] == 8
+        assert connection.execute('PRAGMA user_version').fetchone()[0] == 9
         connection.execute("UPDATE memberships SET role='admin' WHERE user_id='teammate'")
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute("INSERT INTO memberships VALUES('missing-project','outsider','member')")

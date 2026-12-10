@@ -195,4 +195,17 @@ def initialize():
         db.execute('CREATE INDEX IF NOT EXISTS conversation_messages_kind ON conversation_messages(conversation_id,active,kind,ordinal)')
         db.execute("UPDATE conversations SET event_count=message_count WHERE event_count=0 AND message_count>0")
         db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")
-        db.execute('PRAGMA user_version=8')
+        if db.execute('PRAGMA user_version').fetchone()[0] < 9:
+            db.execute("""CREATE TABLE chat_activity_days(
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                day TEXT NOT NULL, PRIMARY KEY(conversation_id,day)) WITHOUT ROWID""")
+            # Older databases know when a chat was first shared. A last poll is
+            # not proof the content changed, so do not invent prior sync dates.
+            db.execute("""INSERT INTO chat_activity_days SELECT id,date(created_at)
+                          FROM conversations WHERE date(created_at) IS NOT NULL""")
+            db.execute("""CREATE TRIGGER activity_on_share AFTER INSERT ON conversations
+                BEGIN INSERT OR IGNORE INTO chat_activity_days VALUES(NEW.id,date(NEW.created_at)); END""")
+            db.execute("""CREATE TRIGGER activity_on_sync AFTER UPDATE OF synced_at ON conversations
+                WHEN NEW.revision > OLD.revision AND NEW.synced_at IS NOT NULL
+                BEGIN INSERT OR IGNORE INTO chat_activity_days VALUES(NEW.id,date(NEW.synced_at)); END""")
+            db.execute('PRAGMA user_version=9')

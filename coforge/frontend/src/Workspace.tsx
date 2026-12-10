@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, ChevronRight, Download, Folder, Layers, ListChecks, LogOut, Plus, RefreshCw, Settings, Sparkles } from "lucide-react";
 import { ago, api, ApiError, json } from "./api";
 import { useConnectionReads } from "./connection";
+import { ProjectActivity } from "./ProjectActivity";
 import { Dialog } from "./components";
 import { AgentPairing } from "./AgentPairing";
 import { InviteTeammate, JoinProject } from "./ProjectInvites";
@@ -474,6 +475,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
           {canManage && <button className="cf-icon" aria-label="Project settings" title="Project settings" onClick={() => setShowSettings(true)}><Settings size={18} /></button>}
         </div>
       </div>
+      {loaded && <ProjectActivity key={wid} wid={wid} version={rows.map(row => `${row.id}/${row.revision}`).sort().join(",")} />}
       <section className="cf-brief" aria-label="Project summary">
         <div className="cf-brief-top">
           <div className="cf-brief-label"><Sparkles size={17} aria-hidden="true" /><h2>Project summary</h2></div>

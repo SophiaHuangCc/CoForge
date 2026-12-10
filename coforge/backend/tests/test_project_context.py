@@ -1,5 +1,6 @@
 """Synthetic shared-project export and progress checks; no real model or local logs."""
 import json
+from datetime import date, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -38,6 +39,52 @@ def team(client):
     wid = workspace(client)
     assert client.post(f'/workspaces/{wid}/members', json={'user_id': 'weiwei'}).status_code == 201
     return wid
+
+
+def test_activity_counts_distinct_shared_chats_per_utc_day_and_project(client, api):
+    wid = team(client)
+    path = f'/workspaces/{wid}/activity'
+    empty = api.get(path, headers=PEER).json()
+    today = date.fromisoformat(empty['end'])
+    assert empty['days'] == [] and date.fromisoformat(empty['start']) == today - timedelta(days=364)
+    yesterday = (today - timedelta(days=1)).isoformat()
+    original = event('Original turn.', timestamp='2001-01-02T00:00:00Z')
+    cid, auth = make_chat(client, wid, 'One', [original])
+    # Its first receipt was yesterday. Re-sending identical content today is a no-op.
+    with db.connect() as con:
+        con.execute('UPDATE chat_activity_days SET day=? WHERE conversation_id=?', (yesterday, cid))
+        con.execute('INSERT INTO chat_activity_days VALUES(?,?)', (cid, (today - timedelta(days=365)).isoformat()))
+    assert upload(client, auth, cid, [original]).json()['changed'] is False
+    assert api.get(path).json()['days'] == [{'day': yesterday, 'chats': 1}]
+    for i in range(2):
+        assert upload(client, auth, cid, [event('New turn', external=f'new-{i}', ordinal=i+2)]).json()['changed']
+    peer_id, _ = make_chat(client, wid, 'Two', [event('Peer turn')], peer=True)
+    other = workspace(client)
+    make_chat(client, other, 'Private elsewhere', [event('Separate project')])
+    assert api.get(path, headers=PEER).json()['days'] == [{'day': yesterday, 'chats': 1}, {'day': today.isoformat(), 'chats': 2}]
+    assert api.get(f'/workspaces/{other}/activity', headers=PEER).status_code == 403
+    assert api.get(path, headers={'Authorization': 'Bearer invalid'}).status_code == 401
+    assert client.patch(f'/conversations/{peer_id}', headers=PEER, json={'state': 'detached'}).status_code == 200
+    assert api.get(path).json()['days'][-1]['chats'] == 1
+    assert client.delete(f'/conversations/{cid}').status_code in (200, 204)
+    assert api.get(path).json()['days'] == []
+    with db.connect() as con:
+        assert con.execute('SELECT count(*) FROM chat_activity_days WHERE conversation_id=?', (cid,)).fetchone()[0] == 0
+
+
+def test_activity_migration_recovers_only_known_first_shares(client):
+    wid = workspace(client)
+    cid, _ = make_chat(client, wid, 'Existing chat', [event('Existing history')])
+    with db.connect() as con:
+        con.execute('DROP TRIGGER activity_on_share')
+        con.execute('DROP TRIGGER activity_on_sync')
+        con.execute('DROP TABLE chat_activity_days')
+        con.execute('PRAGMA user_version=8')
+        con.execute("UPDATE conversations SET created_at='2025-07-02T23:59:30Z', synced_at='2025-07-08T00:01:00Z' WHERE id=?", (cid,))
+    db.initialize()
+    db.initialize()
+    with db.connect() as con:
+        assert [r['day'] for r in con.execute('SELECT day FROM chat_activity_days WHERE conversation_id=?', (cid,))] == ['2025-07-02']
 
 
 def test_local_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkeypatch):
