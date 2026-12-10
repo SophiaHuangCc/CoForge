@@ -1,0 +1,6 @@
+Synthetic transcript — no real developer activity.
+Goal: Help teammates find the reasoning behind implementation choices.
+Decision: Keep source transcripts separate from shared knowledge.
+Discovery: Evidence quotes make extracted claims easier to check.
+Assumption: The initial alpha runs locally with one worker.
+Question: How long should the production service retain transcripts?

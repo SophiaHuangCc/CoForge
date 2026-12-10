@@ -1,0 +1,67 @@
+name: CoForge
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Also run the complete regression suite
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coforge-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Project checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: coforge
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            coforge/backend/requirements.lock
+            coforge/qa/requirements.txt
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: coforge/frontend/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q -r backend/requirements.lock -r qa/requirements.txt
+          npm ci --prefix frontend --no-audit --no-fund
+      - name: Test the four features and build the website
+        run: bash scripts/check-core.sh
+      - name: Save test reports and synthetic demo screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: project-checks
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            coforge/.qa-results/*.xml
+            coforge/.qa-results/*.txt
+            coforge/.qa-results/*.png
+          retention-days: 14
+      - name: Complete regression suite
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+        run: bash scripts/check.sh

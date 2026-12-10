@@ -1,0 +1,28 @@
+{
+  "result": "PASS",
+  "generated_at_utc": "2026-11-03T12:44:23.721330+00:00",
+  "workspace_id": "648b587d-336f-4a73-bfe3-c9b455b82566",
+  "thread_id": "0c9adcb9-c813-4063-bd7d-84a56a2dacb7",
+  "peer_thread_id": "baea7660-91d3-48e5-97d9-fde1c4298104",
+  "checks": [
+    "two local human identities",
+    "two scoped connections",
+    "external common-client process",
+    "stdio MCP process and verified connection",
+    "duplicate-safe publishing",
+    "incremental persistent thread",
+    "separate background extraction",
+    "human discussion",
+    "human confirmation",
+    "stale human-edit conflict",
+    "human-authored source-backed knowledge",
+    "cross-agent confirmed-context retrieval",
+    "source verification",
+    "thread resolution",
+    "connection pause",
+    "member removal and permanent credential revocation",
+    "history preservation after membership change"
+  ],
+  "data": "synthetic",
+  "credentials_recorded": false
+}

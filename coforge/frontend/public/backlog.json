@@ -1,0 +1,194 @@
+[
+  {
+    "id": "CF-01",
+    "title": "Create the project workspace",
+    "description": "Separate API, worker, extraction, persistence, and React modules; document boundaries.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-02",
+    "title": "Persist sessions and process asynchronously",
+    "description": "Queue transcripts durably, process in a separate worker, preserve raw sources, retry failures.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-03",
+    "title": "Preserve legacy report and knowledge APIs",
+    "description": "Historical workflow retained for stored data and clients; main UI now uses selected conversations and source-backed questions.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-04",
+    "title": "Validate local alpha",
+    "description": "Backend/client/MCP tests, UI interaction tests, TypeScript/build and live two-human/two-agent external-client smoke check.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-05",
+    "title": "Implement Supabase authentication",
+    "description": "Replace fixed local identity with JWT validation; verify expiry, issuers and actual multiuser isolation.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "CF-06",
+    "title": "Migrate SQLite to PostgreSQL",
+    "description": "Add schema migrations, membership policies, indexes and transactional job claims with leases.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "CF-07",
+    "title": "Evaluate live provider answers",
+    "description": "OpenAI and Anthropic adapters and private settings implemented. Configure a real key in the app and measure answer quality, latency and cost; simulated contracts are already tested.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-08",
+    "title": "Enable teammate invitations",
+    "description": "Local project membership works. Replace demo identity selection with real accounts and remote invitation acceptance.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "CF-09",
+    "title": "Capture alpha demo and finalize reflection",
+    "description": "Desktop visual review succeeded for the revised app. Capture final demo artifacts and add actual team reflection.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "CF-10",
+    "title": "Publish shared task board and repository",
+    "description": "Move this local board to the team's chosen service, confirm owners, push code and link the board in alpha submission.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "CF-11",
+    "title": "Add browser end-to-end coverage",
+    "description": "Component tests and live HTTP workflow pass. Add real-browser end-to-end tests, desktop/mobile layout review and visual evidence.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-12",
+    "title": "Define visibility and transcript retention",
+    "description": "Choose retention defaults, export/deletion behavior, secret redaction and teammate visibility before real-data deployment.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "CF-13",
+    "title": "Measure extraction and retrieval quality",
+    "description": "Evaluate 85% supported claims, 95% processing success and 30% faster retrieval; log latency, costs, corrections and misses.",
+    "status": "To Do",
+    "priority": "Medium",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "CF-14",
+    "title": "Deploy API, frontend and worker",
+    "description": "Choose infrastructure, configure server-only secrets, HTTPS, CORS and CI; verify with real multiuser sessions.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Weiwei (proposed)"
+  },
+  {
+    "id": "CF-15",
+    "title": "Explore context conflict detection",
+    "description": "After MVP, flag incompatible assumptions with evidence and human review.",
+    "status": "To Do",
+    "priority": "Low",
+    "assignee": "Unassigned"
+  },
+  {
+    "id": "CF-16",
+    "title": "Connect existing agents through a common interface",
+    "description": "Portable Python client, scoped credentials, downloadable bundle and narrow stdio MCP tools.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-17",
+    "title": "Keep work in persistent connected threads",
+    "description": "Incremental reports, per-thread duplicate-safe IDs, source-preserving extraction and human discussion/resolution.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-18",
+    "title": "Preserve human decisions with evidence",
+    "description": "Save human comments as proposals, verify exact quotes, and expose only confirmed knowledge to permitted agents.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-19",
+    "title": "Recover interrupted publication and processing",
+    "description": "Opt-in private outbox, credential/endpoint isolation, job restart recovery and single-worker exclusion.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Sophia (proposed)"
+  },
+  {
+    "id": "CF-20",
+    "title": "Validate selected real conversation updates",
+    "description": "Local adapters tested with synthetic logs; discovery finds local sources. User should select a real thread, preview and consent, then verify its next visible message arrives.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Both (proposed)"
+  },
+  {
+    "id": "CF-21",
+    "title": "Attach specific existing conversations",
+    "description": "Codex/Claude local discovery, previews, consent, supported export snapshots, source refresh and freshness states.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Unassigned"
+  },
+  {
+    "id": "CF-22",
+    "title": "Ask shared questions with citations",
+    "description": "Separate OpenAI/Anthropic answering APIs, private key setup, bounded excerpts, exact quotes, follow-ups and shared history. Live provider evaluation remains separate.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Unassigned"
+  },
+  {
+    "id": "CF-23",
+    "title": "Align interface with conversation consultation",
+    "description": "Conversations, Ask CoForge and People replace token setup, labeled publishing and mandatory knowledge review as the main workflow.",
+    "status": "Done",
+    "priority": "High",
+    "assignee": "Unassigned"
+  },
+  {
+    "id": "CF-24",
+    "title": "Connect remote devices and web conversations",
+    "description": "Design device-specific authentication and selected-source consent, provider-specific capability checks, and hosted synchronization. Local logs do not establish universal integration.",
+    "status": "To Do",
+    "priority": "High",
+    "assignee": "Unassigned"
+  }
+]

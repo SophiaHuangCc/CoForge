@@ -1,0 +1,136 @@
+"""Exercise the built site in Chrome with disposable accounts, chats and SQLite."""
+import json
+from pathlib import Path
+import re
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+from playwright.sync_api import expect, sync_playwright
+
+from app import answering, conversation_sources, db
+from clients.local_workspace import register_local_workspace
+from scripts import workspace
+
+ROOT = Path(__file__).resolve().parents[1]
+BRIEF = "The team is testing whether collaborators can read selected chats and their original messages."
+DECISION = "Keep the original shared history beside the progress summary."
+
+
+def model_reply(runtime, instructions, prompt, schema, name):
+    # Replace only the outbound provider call. Both project queries must include
+    # the messages from both accounts, even if the viewer filters the chat list.
+    sources = json.loads(prompt)["sources"]
+    assert len({s["conversation_id"] for s in sources}) == 2
+    source = next(s for s in sources if "Keep the original shared history" in s["content"])
+    citation = {"source_id": source["source_id"], "quote": source["content"]}
+    if name == "coforge_project_brief":
+        return json.dumps({"text": BRIEF, "citations": [citation]})
+    assert name == "coforge_project_decisions"
+    return json.dumps({"decisions": [{"topic": "Shared history", "decision": DECISION, "citations": [citation]}]})
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    monkeypatch.setenv("COFORGE_AUTH", "accounts")
+    monkeypatch.setenv("COFORGE_SIGNUP_CODE", "synthetic-browser-test")
+    monkeypatch.delenv("COFORGE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "team.db"))
+    from app.main import app
+
+    accounts = workspace._read_accounts(workspace.create_workspace(db, tmp_path))
+    wid = workspace.WORKSPACE_ID
+    monkeypatch.setattr(answering, "structured_request", model_reply)
+    monkeypatch.setattr(app.state, "project_brief_models", {wid: answering.Runtime("openrouter", "test/fixture", "")}, raising=False)
+    register_local_workspace(app, workspace_id=wid, directory=tmp_path,
+                             profiles=workspace.prepare_profiles(conversation_sources, tmp_path, sample_chats=True))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(200):
+                if server.started:
+                    break
+                time.sleep(0.025)
+            assert server.started, "Synthetic workspace did not start"
+            yield url, accounts
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+def sign_in_and_share(page, url, uid, account, title):
+    page.goto(f"{url}/?account={uid}")
+    page.get_by_label("Password").fill(account["password"])
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name=re.compile("CS146S")).click()
+    page.get_by_role("button", name="Share a chat").click()
+    picker = page.get_by_role("combobox", name="Choose a chat")
+    option = picker.get_by_role("option", name=re.compile(title))
+    expect(option).to_have_count(1)
+    picker.select_option(value=option.get_attribute("value"))
+    page.get_by_role("button", name="Share", exact=True).click()
+    expect(page.get_by_role("button", name=title, exact=True)).to_be_visible()
+
+
+def export_contents(snapshot):
+    heading, project, timestamp, history = snapshot.split(b"\n", 3)
+    assert timestamp.startswith(b"Exported: ")
+    return heading, project, history
+
+
+def test_project_from_chat_picker_to_agent(site):
+    url, accounts = site
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="chrome")
+        weiwei = browser.new_page()
+        sophia = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
+        claude = "Synthetic — reviewing shared context"
+        codex = "Synthetic — sharing project context"
+        sign_in_and_share(weiwei, url, "weiwei", accounts["weiwei"], claude)
+        switch = weiwei.get_by_role("switch", name=f"Auto-sync for {claude}")
+        expect(switch).to_be_checked()
+        expect(switch.locator(".cf-switch-track > span")).to_be_visible()
+        switch.click()
+        expect(switch).not_to_be_checked()
+        sign_in_and_share(sophia, url, "sophia", accounts["sophia"], codex)
+        peer_switch = sophia.get_by_role("switch", name=f"Auto-sync for {claude}")
+        expect(peer_switch).to_be_disabled()
+        expect(peer_switch).not_to_be_checked()
+        expect(peer_switch.locator(".cf-switch-track > span")).to_be_visible()
+        sophia.get_by_role("button", name=claude, exact=True).click()
+        transcript = sophia.get_by_role("region", name="Conversation transcript")
+        expect(transcript).to_contain_text("check the shared project history")
+        sophia.get_by_role("button", name="Back to shared chats").click()
+        sophia.get_by_role("button", name=re.compile("Weiwei Wu")).click()
+        sophia.get_by_role("button", name="Summarize project").click()
+        expect(sophia.get_by_text(BRIEF, exact=True)).to_be_visible()
+        sophia.get_by_role("button", name="Find decisions").click()
+        expect(sophia.get_by_role("row").filter(has_text=DECISION)).to_be_visible()
+        output = ROOT / ".qa-results"
+        output.mkdir(exist_ok=True)
+        sophia.screenshot(path=output / "synthetic-project.png", full_page=True)
+
+        with sophia.expect_download() as saved:
+            sophia.get_by_role("button", name="Download project context").click()
+        shared_text = saved.value.path().read_bytes()
+        assert claude.encode() in shared_text and codex.encode() in shared_text
+        sophia.get_by_role("button", name="Connect Codex or Claude Code").click()
+        with sophia.expect_response(lambda r: r.url.endswith("/agent-pairings") and r.request.method == "POST") as issued:
+            sophia.get_by_role("button", name="Copy setup prompt").click()
+        expect(sophia.get_by_role("button", name="Copy new setup prompt")).to_be_visible()
+        code = issued.value.json()["code"]
+        prompt = sophia.evaluate("navigator.clipboard.readText()")
+        assert code in prompt and f"{url}/api/agent/setup.py" in prompt
+        grant = sophia.request.post(f"{url}/api/agent/pairings/redeem", data={"code": code})
+        assert grant.ok
+        headers = {"Authorization": "Bearer " + grant.json()["token"]}
+        exported = sophia.request.get(f"{url}/api/agent/history/export", headers=headers)
+        assert exported.ok
+        assert export_contents(exported.body()) == export_contents(shared_text)
+        browser.close()
