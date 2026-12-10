@@ -391,12 +391,12 @@ def check_progress(wid: str, uid=Depends(user)):
 
 @router.post('/workspaces/{wid}/brief')
 def summarize_project(wid: str, request: Request, uid=Depends(user)):
-    return _project_report(wid, uid, Brief, default_model=answering.local_brief_model(request, wid))
+    return _project_report(wid, uid, Brief, default_model=answering.project_brief_model(request, wid))
 
 
 @router.post('/workspaces/{wid}/decisions')
 def decisions_by_topic(wid: str, request: Request, uid=Depends(user)):
-    return _project_report(wid, uid, DecisionTable, default_model=answering.local_brief_model(request, wid))
+    return _project_report(wid, uid, DecisionTable, default_model=answering.project_brief_model(request, wid))
 
 
 def _project_report(wid, uid, report_type, default_model=None):

@@ -145,6 +145,7 @@ These are shell variables, set in the shell that starts the process. Nothing loa
 | `COFORGE_PORT` | `serve.sh` | `8010` | The port it listens on |
 | `DATABASE_PATH` | server, worker, `serve.sh`, `dev.sh` | `backend/team.db` under `serve.sh`, `backend/shared-context.db` under `dev.sh`, `shared-context.db` in the current folder on a direct start | The SQLite file. Use an absolute path. `demo.py` always uses `.demo/demo.db` |
 | `COFORGE_AUTH` | server | `demo` | `demo` or `accounts`. Anything else stops the server. `serve.sh` and `demo.py` set `accounts` |
+| `COFORGE_BRIEF_WORKSPACE_ID`, `COFORGE_BRIEF_MODEL`, `COFORGE_BRIEF_OPENROUTER_KEY` | server | none | Set all three to an existing project ID, an OpenRouter model that supports structured outputs, and a private API key. Members of that project can generate its summary and decisions. Explicit project model settings take precedence. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | server | none | Used for a project with a saved model setting for that provider when no key is held in memory, so it survives a restart. Not sent to teammates. See [setting up a model](handoff.md#setting-up-an-ai-model) |
 | `DEMO_API_TOKEN`, `DEMO_WEIWEI_TOKEN` | server in demo mode, `smoke_collaboration.py` | `local-demo-token`, `local-weiwei-token` | The two demo identities' tokens |
 | `COFORGE_DEMO_PORT` | `demo.py` | `8010` | The port for new demo data. Kept data stays on its saved port until `down --reset` |

@@ -378,7 +378,7 @@ def answering_status(wid:str,request:Request,uid=Depends(user)):
     with connect() as db:
         membership(db,wid,uid);settings=db.execute('SELECT * FROM answering_settings WHERE workspace_id=?',(wid,)).fetchone()
     runtime=answering.runtime(wid,settings)
-    brief=answering.local_brief_model(request,wid) if settings is None else None
+    brief=answering.project_brief_model(request,wid) if settings is None else None
     return {**({'brief_provider':brief.provider,'brief_model':brief.model} if brief else {}),
             'configured':runtime is not None,'provider':settings['provider'] if settings else None,'model':settings['model'] if settings else None,
             'key_storage':'Server memory only; re-enter after a server restart unless configured through server environment.','mode':'provider_api' if runtime else 'not_configured'}
