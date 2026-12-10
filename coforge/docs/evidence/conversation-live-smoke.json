@@ -1,0 +1,17 @@
+{
+  "health": {
+    "status": "ok",
+    "extractor": "mock",
+    "authentication": "local-demo-identities",
+    "version": "0.3.0"
+  },
+  "synthetic_conversations": 2,
+  "synthetic_messages": 8,
+  "local_source_counts": {
+    "codex": 11,
+    "claude": 11
+  },
+  "private_sources_attached": false,
+  "model_configured": false,
+  "live_provider_inference_tested": false
+}

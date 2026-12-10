@@ -1,3 +1,7 @@
+# CoForge
+
+The CS146S final project shares selected coding chats across a team. [Open the app and setup guide](coforge/README.md) or [read the demo and testing notes](coforge/docs/final-project-evidence.md).
+
 # CoTaste
 
 A shared project space for teammates working in different AI coding conversations. Choose a specific existing conversation, preview and share its visible messages, then let teammates ask questions in CoTaste with links to supporting messages. Their questions do not enter or modify the original coding thread.

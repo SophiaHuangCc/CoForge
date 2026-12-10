@@ -1,0 +1,34 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+*.db-*
+.env
+node_modules/
+frontend/dist/
+.DS_Store
+*.worker.lock
+.context-client.json
+.context-outbox/
+.context-*.json
+
+# User-downloaded local client bundle; maintained source lives in clients/.
+/coforge-client/
+
+# Demo kit: synthetic homes, runtime database and generated demo credentials.
+/.demo/
+
+# Solo expo: isolated shared history and synthetic rehearsal logs.
+/.expo/
+
+# Local account workspace, connector grants and generated private passwords.
+/.workspace/
+
+# Local screenshot walkthrough: holds a real shared chat and credentials.
+/.walkthrough/
+
+# Local course handouts, private walkthrough evidence and generated QA reports.
+/docs/course-requirements/
+/docs/evidence/shared-history/
+/.qa-results/
