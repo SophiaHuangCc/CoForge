@@ -15,6 +15,9 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -32,6 +35,7 @@ from .db import connect
 router = APIRouter()
 CONNECTOR = Path(__file__).resolve().parents[2] / 'clients' / 'cotaste_connector.py'
 _FAILURES = defaultdict(list)
+_GUESTS = defaultdict(list)
 _FAILURE_LOCK = threading.Lock()
 
 
@@ -53,6 +57,21 @@ class SignupInput(Input):
 class LoginInput(Input):
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=1, max_length=200, repr=False)
+
+
+class GoogleInput(Input):
+    credential: str = Field(min_length=20, max_length=5000, repr=False)
+
+
+class GuestInput(Input):
+    name: str | None = Field(default=None, max_length=80)
+
+
+TOUR_STEPS = ('sample', 'source', 'ask', 'project', 'connect', 'summaries', 'invite', 'caughtup')
+
+
+class TourInput(Input):
+    step: Literal['sample', 'source', 'ask', 'project', 'connect', 'summaries', 'invite', 'caughtup']
 
 
 class PairInput(Input):
@@ -141,7 +160,7 @@ def normal_email(value):
 
 @router.get('/auth/config')
 def auth_config():
-    return {'mode': config.mode(), 'demo': config.demo_enabled(), 'signup': config.signup_open()}
+    return {'mode': config.mode(), 'demo': config.demo_enabled(), 'signup': config.signup_open(), 'google': config.google_client_id() or None}
 
 
 @router.post('/auth/signup', status_code=201)
@@ -156,6 +175,108 @@ def signup(data: SignupInput):
         db.execute('INSERT INTO users(id,email,name,password_hash) VALUES(?,?,?,?)', (uid, email, data.name, hash_password(data.password)))
         token = issue_session(db, uid)
     return {'token': token, 'user': {'id': uid, 'name': data.name, 'email': email}}
+
+
+def verify_google(credential):
+    """Check a Google sign-in token with Google and return the person it names.
+
+    Google's tokeninfo endpoint checks the signature and expiry; we check that the token was
+    issued for this site (aud) and that Google has verified the email address.
+    """
+    try:
+        url = 'https://oauth2.googleapis.com/tokeninfo?' + urllib.parse.urlencode({'id_token': credential})
+        with urllib.request.urlopen(url, timeout=10) as response:
+            claims = json.loads(response.read())
+    except urllib.error.HTTPError:
+        raise HTTPException(401, 'Google did not accept this sign-in. Try again.')
+    except (OSError, ValueError):
+        raise HTTPException(502, 'Could not reach Google to check the sign-in. Try again.')
+    if (claims.get('aud') != config.google_client_id()
+            or claims.get('iss') not in ('accounts.google.com', 'https://accounts.google.com')
+            or str(claims.get('email_verified')).lower() != 'true'
+            or not claims.get('sub') or not claims.get('email')
+            or int(claims.get('exp') or 0) < time.time()):
+        raise HTTPException(401, 'Google did not accept this sign-in. Try again.')
+    return {'sub': str(claims['sub']), 'email': claims['email'].strip().lower(), 'name': (claims.get('name') or claims['email'].split('@')[0])[:80]}
+
+
+@router.post('/auth/google')
+def google(data: GoogleInput):
+    if not config.google_client_id():
+        raise HTTPException(404, 'Google sign-in is not set up on this server.')
+    who = verify_google(data.credential)
+    with connect() as db:
+        # Same Google account as before; else an existing account with the same (Google-verified) email; else new.
+        row = (db.execute('SELECT * FROM users WHERE google_sub=?', (who['sub'],)).fetchone()
+               or db.execute('SELECT * FROM users WHERE email=? AND google_sub IS NULL', (who['email'],)).fetchone())
+        if row:
+            uid, name = row['id'], row['name']
+            if not row['google_sub']:
+                db.execute('UPDATE users SET google_sub=? WHERE id=?', (who['sub'], uid))
+        else:
+            if db.execute('SELECT 1 FROM users WHERE email=?', (who['email'],)).fetchone():
+                raise HTTPException(409, 'This email belongs to an account linked to a different Google account.')
+            if not config.signup_open():
+                raise HTTPException(403, 'Sign-up is closed on this server. Ask a project owner for an invite.')
+            uid, name = 'u_' + uuid.uuid4().hex[:16], who['name']
+            db.execute('INSERT INTO users(id,email,name,password_hash,google_sub) VALUES(?,?,?,?,?)',
+                       (uid, who['email'], name, hash_password(secrets.token_urlsafe(24)), who['sub']))
+        token = issue_session(db, uid)
+    return {'token': token, 'user': {'id': uid, 'name': name, 'email': who['email']}}
+
+
+@router.post('/auth/guest', status_code=201)
+def guest(data: GuestInput, request: Request):
+    """A throwaway account with no email or password, for trying CoTaste or running a demo.
+
+    It works like any account while the browser stays signed in; after signing out it cannot be reopened.
+    """
+    if not config.signup_open():
+        raise HTTPException(403, 'Sign-up is closed on this server. Ask a project owner for an invite.')
+    address = request.client.host if request.client else 'unknown'
+    with _FAILURE_LOCK:
+        recent = [t for t in _GUESTS[address] if time.monotonic() - t < 3600]
+        if len(recent) >= 20:
+            raise HTTPException(429, 'Too many guest accounts from this address. Try again in an hour.')
+        _GUESTS[address] = recent + [time.monotonic()]
+    uid = 'u_' + uuid.uuid4().hex[:16]
+    name = data.name or 'Guest ' + str(secrets.randbelow(9000) + 1000)
+    with connect() as db:
+        # The password is random and never shown, so nobody can sign in to this account later.
+        db.execute('INSERT INTO users(id,email,name,password_hash) VALUES(?,?,?,?)',
+                   (uid, f'guest-{uid[2:]}@guest.invalid', name, hash_password(secrets.token_urlsafe(24))))
+        token = issue_session(db, uid)
+    return {'token': token, 'user': {'id': uid, 'name': name, 'guest': True}}
+
+
+def tour_state(db, uid):
+    """Guide steps this person finished, kept with the account so they follow them to any browser or link."""
+    row = db.execute('SELECT tour FROM users WHERE id=?', (uid,)).fetchone()
+    done = set(json.loads(row['tour'])) if row else set()
+    found = set()
+    if db.execute('SELECT 1 FROM devices WHERE user_id=? AND revoked_at IS NULL LIMIT 1', (uid,)).fetchone():
+        found.add('connect')
+    if db.execute('SELECT 1 FROM devices WHERE user_id=? AND revoked_at IS NULL AND agent_seen_at IS NOT NULL LIMIT 1', (uid,)).fetchone():
+        found.add('summaries')
+    if row and not found <= done:
+        done |= found
+        db.execute('UPDATE users SET tour=? WHERE id=?', (json.dumps(sorted(done)), uid))
+    return {'steps': [s for s in TOUR_STEPS if s in done | found]}
+
+
+@router.get('/me/tour')
+def get_tour(uid=Depends(user)):
+    with connect() as db:
+        return tour_state(db, uid)
+
+
+@router.post('/me/tour')
+def set_tour(data: TourInput, uid=Depends(user)):
+    with connect() as db:
+        row = db.execute('SELECT tour FROM users WHERE id=?', (uid,)).fetchone()
+        if row:
+            db.execute('UPDATE users SET tour=? WHERE id=?', (json.dumps(sorted(set(json.loads(row['tour'])) | {data.step})), uid))
+        return tour_state(db, uid)
 
 
 @router.post('/auth/login')

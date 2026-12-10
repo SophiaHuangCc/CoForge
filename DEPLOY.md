@@ -36,3 +36,26 @@ with a disk, Fly.io with a volume, Railway, a small VM). Set these environment v
 
 Mount a persistent volume at `/data`. Without one, accounts and shared chats disappear
 on every redeploy. Local check: `docker build -t cotaste . && docker run -p 8000:8000 -v cotaste-data:/data -e COTASTE_PUBLIC_URL=http://127.0.0.1:8000 cotaste`.
+
+## Continue with Google (free, optional)
+
+Google sign-in costs nothing. It needs a client ID from Google, and Google only allows sign-in from web addresses you list for that client ID.
+
+1. Open https://console.cloud.google.com/projectcreate, name the project `CoTaste`, and create it.
+2. Open https://console.cloud.google.com/auth/overview, choose **Get started**, and fill in: app name `CoTaste`, your email as support email, audience **External**, your email as contact. Finish.
+3. Open https://console.cloud.google.com/auth/audience and choose **Publish app**, so any Google account can sign in. Asking only for name and email needs no review by Google.
+4. Open https://console.cloud.google.com/auth/clients, choose **Create client**, type **Web application**, name `CoTaste web`.
+5. Under **Authorized JavaScript origins** add every address people will open the site at, with no path and no slash at the end:
+   - `http://localhost:8765` for the computer that runs the server
+   - the public link, for example `https://something.trycloudflare.com`
+   Leave **Authorized redirect URIs** empty. Create.
+6. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`). The client secret is not needed.
+7. Put it in `backend/server.env`, which is not committed:
+   ```
+   COTASTE_GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+   ```
+8. Restart the server. The sign-in page now shows **Continue with Google**.
+
+A temporary link from `scripts/share.sh` changes on every start, so step 5 has to be repeated for each new link, and Google can take a few minutes to accept it. On the computer that runs the server, `http://localhost:8765` always works (use `localhost`, not `127.0.0.1`).
+
+A person who signs in with Google gets the account that already uses that email address, or a new account if there is none.

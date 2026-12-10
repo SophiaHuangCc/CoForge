@@ -1,10 +1,58 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Layers, ShieldCheck, UserPlus } from "lucide-react";
 import { api, json, person, setToken } from "./api";
 import { Avatar } from "./components";
 import type { Person } from "./types";
 
-type AuthConfig = { mode: "local" | "hosted"; demo: boolean; signup: boolean };
+type AuthConfig = { mode: "local" | "hosted"; demo: boolean; signup: boolean; google?: string | null };
+
+/** Google's own sign-in button. It hands back a signed token, which the server checks with Google. */
+function GoogleButton({ clientId, onCredential }: { clientId: string; onCredential: (credential: string) => void }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const handler = useRef(onCredential);
+  handler.current = onCredential;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const show = () => {
+      const google = (window as any).google;
+      if (cancelled || !holder.current || !google?.accounts?.id) return;
+      google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response: { credential?: string }) => response.credential && handler.current(response.credential),
+      });
+      google.accounts.id.renderButton(holder.current, {
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "pill",
+        width: Math.min(400, holder.current.clientWidth || 320),
+      });
+    };
+    if ((window as any).google?.accounts?.id) show();
+    else {
+      const src = "https://accounts.google.com/gsi/client";
+      let script = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
+      if (!script) {
+        script = document.createElement("script");
+        script.src = src;
+        script.async = true;
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", show);
+      script.addEventListener("error", () => !cancelled && setFailed(true));
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+  return (
+    <div className="google-option">
+      <div ref={holder} aria-label="Continue with Google" />
+      {failed && <p className="subtle">Google sign-in could not load. Check your connection, or use email below.</p>}
+    </div>
+  );
+}
 type Invite = { workspace_name: string; invited_by: string };
 
 export function inviteCode() {
@@ -45,6 +93,35 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (p: Person) => 
       onSignedIn({ id: data.user.id, name: data.user.name });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function google(credential: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api<{ token: string; user: { id: string; name: string } }>(
+        "/auth/google",
+        json("POST", { credential }),
+      );
+      setToken(data.token);
+      onSignedIn({ id: data.user.id, name: data.user.name });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign in with Google");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function guest() {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api<{ token: string; user: { id: string; name: string } }>("/auth/guest", json("POST", {}));
+      setToken(data.token);
+      onSignedIn({ id: data.user.id, name: data.user.name });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not continue as a guest");
     } finally {
       setBusy(false);
     }
@@ -96,6 +173,12 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (p: Person) => 
           summarizes the design decisions and the reasons behind them, plus code changes and handoffs, with links back
           to the exact message.
         </p>
+        {config?.google && (
+          <>
+            <GoogleButton clientId={config.google} onCredential={(credential) => void google(credential)} />
+            <div className="auth-or">or use email</div>
+          </>
+        )}
         <div className="auth-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "signin"} onClick={() => setTab("signin")}>
             Sign in
@@ -138,6 +221,17 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (p: Person) => 
             <ArrowRight size={15} />
           </button>
         </form>
+        {config?.signup !== false && (
+          <div className="guest-option">
+            <button type="button" className="secondary" disabled={busy} onClick={() => void guest()}>
+              <UserPlus size={15} />
+              Continue as guest
+            </button>
+            <p className="subtle">
+              No email needed. You start with an empty account; it cannot be reopened after you sign out.
+            </p>
+          </div>
+        )}
         {config?.demo && (
           <div className="demo-notice">
             <ShieldCheck size={18} />

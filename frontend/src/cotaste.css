@@ -926,3 +926,41 @@ select[aria-label="Brief period"] {
   cursor: pointer;
   color: #28573c;
 }
+
+.guest-option {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, #e3e8e1);
+  text-align: center;
+}
+.guest-option button {
+  width: 100%;
+  justify-content: center;
+}
+.guest-option p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.google-option {
+  margin-top: 18px;
+}
+.google-option > div {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 4px;
+  color: #6b7a70;
+  font-size: 13px;
+}
+.auth-or::before,
+.auth-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #e3e8e1;
+}

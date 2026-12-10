@@ -18,6 +18,7 @@ let captured: any[],
   deny: boolean,
   authConfig: any,
   devices: any[],
+  tourSteps: string[] = [],
   brief: any;
 const base = {
   id: "c1",
@@ -127,6 +128,7 @@ beforeEach(() => {
     counts: { conversations: 1, commits: 1, decisions: 1, people: 1 },
   };
   captured = [];
+  tourSteps = [];
   conversations = [{ ...base }];
   questions = [];
   configured = false;
@@ -141,7 +143,16 @@ beforeEach(() => {
       captured.push({ path, method, data });
       let result: any;
       if (path === "/auth/config") result = authConfig;
-      else if (path === "/auth/signup" || path === "/auth/login") {
+      else if (path === "/auth/google") {
+        active = "u_google";
+        result = { token: "google-token", user: { id: "u_google", name: "Google Person", email: "g@example.com" } };
+      }       else if (path === "/auth/guest") {
+        active = "u_guest";
+        result = { token: "guest-token", user: { id: "u_guest", name: "Guest 1234", guest: true } };
+      } else if (path === "/me/tour") {
+        if (method === "POST") tourSteps = [...new Set([...tourSteps, data.step])];
+        result = { steps: tourSteps };
+      } else if (path === "/auth/signup" || path === "/auth/login") {
         active = "u_new";
         result = { token: "account-token", user: { id: "u_new", name: data.name || "New Person", email: data.email } };
       } else if (path.startsWith("/workspaces/w1/brief")) {
@@ -618,6 +629,41 @@ it("signs up with an account when demo identities are off and accepts an invite"
   expect(localStorage.getItem("context-token")).toBe("account-token");
   expect(window.location.search).toBe("");
   expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+});
+it("lets a guest in without an email and keeps guide progress with the account", async () => {
+  authConfig = { mode: "hosted", demo: false, signup: true };
+  const u = userEvent.setup();
+  render(<App />);
+  await u.click(await screen.findByRole("button", { name: "Continue as guest" }));
+  expect(await screen.findByRole("button", { name: "Sign out" })).toBeTruthy();
+  expect(localStorage.getItem("context-token")).toBe("guest-token");
+  expect(captured.some((c) => c.path === "/auth/guest" && c.method === "POST")).toBe(true);
+  // Progress is read from the account, not only from this browser.
+  expect(captured.some((c) => c.path === "/me/tour" && c.method === "GET")).toBe(true);
+});
+it("signs in with Google when the server offers it", async () => {
+  authConfig = { mode: "hosted", demo: false, signup: true, google: "client-1.apps.googleusercontent.com" };
+  let options: any;
+  (window as any).google = {
+    accounts: { id: { initialize: (o: any) => (options = o), renderButton: (el: HTMLElement) => (el.textContent = "Continue with Google") } },
+  };
+  try {
+    render(<App />);
+    expect(await screen.findByText("Continue with Google")).toBeTruthy();
+    expect(options.client_id).toBe("client-1.apps.googleusercontent.com");
+    options.callback({ credential: "signed-google-token" });
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(localStorage.getItem("context-token")).toBe("google-token");
+    expect(captured.find((c) => c.path === "/auth/google").data).toEqual({ credential: "signed-google-token" });
+  } finally {
+    delete (window as any).google;
+  }
+});
+it("hides Google sign-in when the server has not set it up", async () => {
+  authConfig = { mode: "hosted", demo: false, signup: true };
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Continue as guest" })).toBeTruthy();
+  expect(screen.queryByText("or use email")).toBeNull();
 });
 it("creates an invite link from People", async () => {
   const u = await enter();

@@ -37,4 +37,14 @@ echo "  Public link for testers:  $URL"
 echo "  Guided tour:              $URL/?tutorial"
 echo "  (stop the link with: bash scripts/share.sh stop)"
 echo ""
+# This computer's own connector may still point at an earlier public link, which no longer exists.
+# Point it at the server on this computer directly; that address never changes.
+CONNECTOR="$HOME/.cotaste/config.json"
+if [ -f "$CONNECTOR" ] && grep -Eq 'https://[a-z0-9-]+\.trycloudflare\.com' "$CONNECTOR"; then
+ cp "$CONNECTOR" "$CONNECTOR.bak"
+ sed -i.tmp -E "s#https://[a-z0-9-]+\.trycloudflare\.com#http://127.0.0.1:$PORT#g" "$CONNECTOR" && rm -f "$CONNECTOR.tmp"
+ launchctl kickstart -k "gui/$(id -u)/ai.cotaste.connector" >/dev/null 2>&1 || true
+ echo "  This computer's connector now uses http://127.0.0.1:$PORT (was an old public link)."
+ echo ""
+fi
 COTASTE_PUBLIC_URL="$URL" bash "$ROOT/scripts/serve.sh"

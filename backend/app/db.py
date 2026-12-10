@@ -174,4 +174,8 @@ def initialize():
         # A connected computer that can answer questions with its owner's Claude Code checks in here.
         if 'agent_seen_at' not in {r['name'] for r in db.execute('PRAGMA table_info(devices)').fetchall()}:
             db.execute('ALTER TABLE devices ADD COLUMN agent_seen_at TEXT')
+        if 'tour' not in {r['name'] for r in db.execute('PRAGMA table_info(users)').fetchall()}:
+            db.execute("ALTER TABLE users ADD COLUMN tour TEXT NOT NULL DEFAULT '[]'")
+        if 'google_sub' not in {r['name'] for r in db.execute('PRAGMA table_info(users)').fetchall()}:
+            db.execute('ALTER TABLE users ADD COLUMN google_sub TEXT')
         db.execute('PRAGMA user_version=5')

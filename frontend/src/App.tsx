@@ -35,7 +35,7 @@ import Markdown from "./Markdown";
 import SummaryPanel from "./SummaryPanel";
 import HeldChats from "./HeldChats";
 import SummariesDialog from "./SummariesDialog";
-import TutorialDialog, { TourCard, markStep, useTour } from "./Tutorial";
+import TutorialDialog, { TourCard, markStep, refreshTour, useTour } from "./Tutorial";
 import { Avatar, Dialog } from "./components";
 import type { Person, Workspace, Member } from "./types";
 import type {
@@ -188,6 +188,10 @@ export default function App() {
     workspaces.some((w) => w.id.startsWith("sample-")),
     workspaces.some((w) => !w.id.startsWith("sample-")),
   );
+  // Check guide progress again whenever a dialog opens or closes (a key saved, a computer connected).
+  useEffect(() => {
+    if (me) refreshTour();
+  }, [modal, me?.id]);
   // Open the guide once for a new account, or whenever the link has ?tutorial.
   useEffect(() => {
     if (!me || boot) return;

@@ -16,3 +16,4 @@ frontend/dist/
 # User-downloaded local client bundle; maintained source lives in clients/.
 /cotaste-client/
 backend/.tunnel/
+backend/server.env

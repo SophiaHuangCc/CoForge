@@ -73,7 +73,7 @@ def test_accounts_and_invites(api):
 
 def test_hosted_mode_refuses_demo_identities(api, monkeypatch):
     monkeypatch.setenv('COTASTE_MODE', 'hosted')
-    assert api.get('/auth/config').json() == {'mode': 'hosted', 'demo': False, 'signup': True}
+    assert api.get('/auth/config').json() == {'mode': 'hosted', 'demo': False, 'signup': True, 'google': None}
     assert api.post('/auth/demo-session', json={'user_id': 'sophia'}).status_code == 404
     assert api.get('/workspaces', headers={'Authorization': 'Bearer local-demo-token'}).status_code == 401
     headers, _ = account(api, 'Operator guest', 'guest@example.com')
@@ -434,3 +434,76 @@ def test_questions_are_answered_by_the_askers_own_claude_code(api):
     # The answer is in the project's shared history; the question never became a conversation or a summary.
     assert [q['answer'] for q in api.get(f'/workspaces/{wid}/questions', headers=sophia).json()] == [done['question']['answer']]
     assert len(api.get(f'/workspaces/{wid}/conversations', headers=sophia).json()) == 1
+
+
+def test_guide_progress_follows_the_account_and_guests_start_clean(api, monkeypatch):
+    wid, weiwei, sophia, _, _ = team(api)
+    assert api.get('/me/tour', headers=weiwei).json() == {'steps': []}
+    assert api.post('/me/tour', json={'step': 'ask'}, headers=weiwei).json() == {'steps': ['ask']}
+    assert api.post('/me/tour', json={'step': 'nonsense'}, headers=weiwei).status_code == 422
+    # Connecting a computer, and that computer checking in with Claude Code, complete their steps for good.
+    device = pair(api, wid, weiwei)
+    assert api.get('/me/tour', headers=weiwei).json() == {'steps': ['ask', 'connect']}
+    api.get('/device/questions', headers=device)
+    assert api.get('/me/tour', headers=weiwei).json() == {'steps': ['ask', 'connect', 'summaries']}
+    # A new sign-in (another browser or another link) sees the same progress; a teammate sees their own.
+    again = api.post('/auth/login', json={'email': 'weiwei@example.com', 'password': 'correct horse'}).json()['token']
+    assert api.get('/me/tour', headers={'Authorization': 'Bearer ' + again}).json()['steps'] == ['ask', 'connect', 'summaries']
+    assert api.get('/me/tour', headers=sophia).json() == {'steps': []}
+
+    # A guest needs no email, starts with nothing, and can use the product like any account.
+    r = api.post('/auth/guest', json={})
+    assert r.status_code == 201, r.text
+    guest = {'Authorization': 'Bearer ' + r.json()['token']}
+    assert r.json()['user']['name'].startswith('Guest ') and r.json()['user']['guest'] is True
+    assert api.get('/me/tour', headers=guest).json() == {'steps': []}
+    assert api.get('/workspaces', headers=guest).json() == []
+    assert api.post('/workspaces', json={'name': 'Demo'}, headers=guest).status_code in (200, 201)
+    assert api.post('/auth/guest', json={'name': 'Demo host'}).json()['user']['name'] == 'Demo host'
+    monkeypatch.setenv('COTASTE_SIGNUP', 'closed')
+    assert api.post('/auth/guest', json={}).status_code == 403
+
+
+def test_continue_with_google(api, monkeypatch):
+    from app import accounts
+    assert api.get('/auth/config').json()['google'] is None
+    assert api.post('/auth/google', json={'credential': 'x' * 40}).status_code == 404
+    monkeypatch.setenv('COTASTE_GOOGLE_CLIENT_ID', 'client-1.apps.googleusercontent.com')
+    assert api.get('/auth/config').json()['google'] == 'client-1.apps.googleusercontent.com'
+    people = {'tok-weiwei' + 'x' * 30: {'sub': 'g-1', 'email': 'weiwei@example.com', 'name': 'Weiwei W'},
+              'tok-new' + 'x' * 30: {'sub': 'g-2', 'email': 'new@example.com', 'name': 'New Person'},
+              'tok-other' + 'x' * 30: {'sub': 'g-3', 'email': 'weiwei@example.com', 'name': 'Impostor'}}
+    monkeypatch.setattr(accounts, 'verify_google', lambda credential: people[credential])
+
+    # An existing email account is reused: same person, same projects, original name.
+    wid, weiwei, _, weiwei_id, _ = team(api)
+    r = api.post('/auth/google', json={'credential': 'tok-weiwei' + 'x' * 30})
+    assert r.status_code == 200 and r.json()['user']['id'] == weiwei_id and r.json()['user']['name'] == 'Weiwei Wu'
+    again = {'Authorization': 'Bearer ' + r.json()['token']}
+    assert [w['id'] for w in api.get('/workspaces', headers=again).json()] == [wid]
+    # A different Google account claiming the same email is refused.
+    assert api.post('/auth/google', json={'credential': 'tok-other' + 'x' * 30}).status_code == 409
+    # A new person gets a new account, and the same one on the next sign-in.
+    first = api.post('/auth/google', json={'credential': 'tok-new' + 'x' * 30}).json()['user']
+    assert first['name'] == 'New Person'
+    assert api.post('/auth/google', json={'credential': 'tok-new' + 'x' * 30}).json()['user']['id'] == first['id']
+    monkeypatch.setenv('COTASTE_SIGNUP', 'closed')
+    people['tok-late' + 'x' * 30] = {'sub': 'g-4', 'email': 'late@example.com', 'name': 'Late'}
+    assert api.post('/auth/google', json={'credential': 'tok-late' + 'x' * 30}).status_code == 403
+
+
+def test_google_token_checks(monkeypatch):
+    import io, time as clock
+    from fastapi import HTTPException
+    from app import accounts
+    monkeypatch.setenv('COTASTE_GOOGLE_CLIENT_ID', 'client-1')
+    good = {'aud': 'client-1', 'iss': 'https://accounts.google.com', 'email_verified': 'true', 'sub': '42',
+            'email': 'A@Example.com', 'name': 'A', 'exp': str(int(clock.time()) + 600)}
+    claims = dict(good)
+    monkeypatch.setattr(accounts.urllib.request, 'urlopen', lambda url, timeout=0: io.BytesIO(json.dumps(claims).encode()))
+    assert accounts.verify_google('t') == {'sub': '42', 'email': 'a@example.com', 'name': 'A'}
+    for bad in ({'aud': 'someone-else'}, {'iss': 'evil.example'}, {'email_verified': 'false'}, {'exp': '1'}):
+        claims = {**good, **bad}
+        with pytest.raises(HTTPException) as error:
+            accounts.verify_google('t')
+        assert error.value.status_code == 401

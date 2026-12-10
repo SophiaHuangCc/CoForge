@@ -42,3 +42,8 @@ def allowed_hosts():
 
 def signup_open():
     return os.getenv('COTASTE_SIGNUP', 'open') != 'closed'
+
+
+def google_client_id():
+    """OAuth client ID for "Continue with Google"; the button is offered only when this is set."""
+    return os.getenv('COTASTE_GOOGLE_CLIENT_ID', '').strip()

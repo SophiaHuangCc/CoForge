@@ -1,23 +1,39 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, Circle, GraduationCap } from "lucide-react";
-import { api, personalKey } from "./api";
+import { api, json, personalKey } from "./api";
 import { Dialog } from "./components";
 import type { Device } from "./conversationTypes";
 
-/** Steps a person has done, remembered per account in this browser. */
+/**
+ * Steps a person has done. They are saved with the account on the server, so they follow the person
+ * to any browser and any link; this browser keeps a copy so the guide shows at once.
+ */
 type Step = "sample" | "source" | "ask" | "project" | "connect" | "summaries" | "invite" | "caughtup";
 const key = (uid: string) => `cotaste-tour-${uid}`;
 
-export function markStep(uid: string, step: Step) {
-  if (!uid) return;
-  const done = new Set<string>(JSON.parse(localStorage.getItem(key(uid)) || "[]"));
-  if (done.has(step)) return;
-  done.add(step);
+function doneSteps(uid: string) {
+  try {
+    return new Set<string>(JSON.parse(localStorage.getItem(key(uid)) || "[]"));
+  } catch {
+    return new Set<string>();
+  }
+}
+function remember(uid: string, steps: Iterable<string>) {
+  const done = doneSteps(uid),
+    before = done.size;
+  for (const step of steps) done.add(step);
+  if (done.size === before) return false;
   localStorage.setItem(key(uid), JSON.stringify([...done]));
+  return true;
+}
+export function markStep(uid: string, step: Step) {
+  if (!uid || !remember(uid, [step])) return;
+  void api("/me/tour", json("POST", { step })).catch(() => undefined);
   window.dispatchEvent(new Event("cotaste-tour"));
 }
-function doneSteps(uid: string) {
-  return new Set<string>(JSON.parse(localStorage.getItem(key(uid)) || "[]"));
+/** Ask the guide to check again, for example when it is opened or a setup dialog closes. */
+export function refreshTour() {
+  window.dispatchEvent(new Event("cotaste-tour"));
 }
 
 export type TourActions = {
@@ -101,11 +117,32 @@ export function useTour(uid: string, wid: string, hasSample: boolean, hasProject
   const [tick, setTick] = useState(0);
   const [connected, setConnected] = useState(false);
   const [ownClaude, setOwnClaude] = useState(false);
+  const [, setSaved] = useState(0);
   useEffect(() => {
     const update = () => setTick((t) => t + 1);
     window.addEventListener("cotaste-tour", update);
-    return () => window.removeEventListener("cotaste-tour", update);
+    window.addEventListener("focus", update);
+    return () => {
+      window.removeEventListener("cotaste-tour", update);
+      window.removeEventListener("focus", update);
+    };
   }, []);
+  // Progress saved with the account, including steps the server can see for itself
+  // (a connected computer, and that computer answering with the person's own Claude Code).
+  useEffect(() => {
+    if (!uid) return;
+    void api<{ steps: string[] }>("/me/tour")
+      .then((data) => {
+        if (!Array.isArray(data?.steps)) return;
+        const local = doneSteps(uid);
+        // Steps finished in this browser before progress was saved with the account.
+        for (const step of local)
+          if (!data.steps.includes(step) && !["sample", "project", "connect", "summaries"].includes(step))
+            void api("/me/tour", json("POST", { step })).catch(() => undefined);
+        if (remember(uid, data.steps)) setSaved((n) => n + 1);
+      })
+      .catch(() => undefined);
+  }, [uid, tick]);
   useEffect(() => {
     if (!wid || wid.startsWith("sample-")) return;
     void api<Device[]>(`/workspaces/${wid}/devices`)
@@ -189,7 +226,7 @@ export default function TutorialDialog({
         </section>
       ))}
       <p className="subtle tour-foot">
-        Progress is saved in this browser. Reopen this guide from <em>Getting started</em> in the sidebar.
+        Progress is saved with your account. Reopen this guide from <em>Getting started</em> in the sidebar.
       </p>
     </Dialog>
   );
