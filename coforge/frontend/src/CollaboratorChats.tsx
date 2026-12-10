@@ -1,4 +1,4 @@
-import { Download, MessageSquare, Users } from "lucide-react";
+import { Download, MessageSquare, Unlink, Users } from "lucide-react";
 import { useId } from "react";
 import { count, time } from "./api";
 import { State, toolLabel } from "./history";
@@ -26,6 +26,12 @@ export function supportsAutoSync(row: Conversation) {
     (row.state === "watching" || row.state === "paused" || row.state === "unavailable");
 }
 
+export function RemoveChatButton({ title, disabled, onClick }: { title: string; disabled: boolean; onClick: () => void }) {
+  return <button className="cf-icon" disabled={disabled} aria-label={`Remove ${title} from project`} title="Remove from project" onClick={onClick}>
+    <Unlink size={16} aria-hidden="true" />
+  </button>;
+}
+
 type Props = {
   viewerId: string;
   members: Member[];
@@ -36,12 +42,14 @@ type Props = {
   onSelect: (id: string | null) => void;
   onOpen: (id: string) => void;
   onDownload: (chat: Conversation) => void;
+  canRemove: (chat: Conversation) => boolean;
+  onRemove: (chat: Conversation) => void;
   onAutoSync: (chat: Conversation, enabled: boolean) => void;
   canSyncNow: (chat: Conversation) => boolean;
   onSyncNow: (chat: Conversation) => void;
 };
 
-export function CollaboratorChats({ viewerId, members, rows, loaded, selected, busy, onSelect, onOpen, onDownload, onAutoSync, canSyncNow, onSyncNow }: Props) {
+export function CollaboratorChats({ viewerId, members, rows, loaded, selected, busy, onSelect, onOpen, onDownload, canRemove, onRemove, onAutoSync, canSyncNow, onSyncNow }: Props) {
   const people = new Map<string, { name: string; role?: Member["role"]; chats: Conversation[] }>();
   for (const member of members) people.set(member.user_id, { name: member.name || member.user_id, role: member.role, chats: [] });
   for (const row of rows) {
@@ -93,7 +101,10 @@ export function CollaboratorChats({ viewerId, members, rows, loaded, selected, b
                 : row.state !== "paused" && <State conversation={row} />}
             </div>
           </div>
-          <button className="cf-icon" disabled={busy || !hasHistory} aria-label={`Download ${row.title} as text`} title="Download chat (.txt)" onClick={() => onDownload(row)}><Download size={16} /></button>
+          <div className="cf-chat-actions">
+            <button className="cf-icon" disabled={busy || !hasHistory} aria-label={`Download ${row.title} as text`} title="Download chat (.txt)" onClick={() => onDownload(row)}><Download size={16} /></button>
+            {canRemove(row) && <RemoveChatButton title={row.title} disabled={busy} onClick={() => onRemove(row)} />}
+          </div>
         </article>;
       })}
     </section>

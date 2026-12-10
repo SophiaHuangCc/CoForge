@@ -86,12 +86,14 @@ beforeEach(() => {
     if (path.startsWith("/conversations/")) {
       if (method === "PATCH") {
         const chat = rows.find(row => path === `/conversations/${row.id}`);
-        if (!chat || chat.owner_id !== uid) return reply({ detail: "Only the sharer can change auto-sync." }, 403);
+        const manager = members.some(member => member.user_id === uid && ["admin", "owner"].includes(member.role));
+        if (!chat || chat.state === "detached") return reply({ detail: "Chat is unavailable." }, 404);
+        if (chat.owner_id !== uid && !(body.state === "detached" && manager)) return reply({ detail: "Not permitted." }, 403);
         chat.state = body.state;
         return reply({ ...chat });
       }
       const chat = rows.find(row => path === `/conversations/${row.id}/summary` || path.startsWith(`/conversations/${row.id}?`));
-      if (!chat || path.endsWith("/summary")) return reply({ detail: "Unavailable" }, 404);
+      if (!chat || chat.state === "detached" || path.endsWith("/summary")) return reply({ detail: "Unavailable" }, 404);
       return reply({ ...chat, messages: [{ id: "source-event", ordinal: 2, role: "user", kind: "message", content: "Use salmon.", timestamp: chat.created_at }], offset: 0, total: 1, has_more: false });
     }
     if (path === "/workspaces") {
@@ -131,7 +133,7 @@ beforeEach(() => {
       if (method === "PUT") settings = { configured: true, provider: String(body.provider), model: String(body.model), key_storage: "memory", mode: "provider" };
       return reply({ ...settings });
     }
-    if (path === `/workspaces/${wid}/conversations`) return listReply ? listReply(wid) : reply([...projectRows]);
+    if (path === `/workspaces/${wid}/conversations`) return listReply ? listReply(wid) : reply(projectRows.filter(chat => chat.state !== "detached"));
     if (path === `/workspaces/${wid}/device/chats`) return catalogReply ? catalogReply(uid, wid) : reply({ connected: true, label: "Approved project", items: [source(uid, wid)] });
     if (path === `/workspaces/${wid}/device/share`) {
       if (shareReply) return shareReply();
@@ -188,7 +190,7 @@ async function openSignedIn(uid: Identity = "weiwei") {
 }
 
 async function openSharing(user: ReturnType<typeof userEvent.setup>, uid: Identity = "weiwei", selected = project) {
-  await user.click(screen.getByRole("button", { name: "Share a chat", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Connect a chat", exact: true }));
   await screen.findByRole("option", { name: `${source(uid, selected.id).title} · ${uid === "weiwei" ? "Claude Code" : "Codex"}` });
 }
 
@@ -258,7 +260,7 @@ describe("simple two-account workspace", () => {
     await openSharing(user);
     await user.selectOptions(screen.getByLabelText("Choose a chat"), source("weiwei").id);
     shareReply = async () => { throw new TypeError("network offline"); };
-    await user.click(screen.getByRole("button", { name: "Share", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect this chat", exact: true }));
     const actionError = "CoForge could not confirm this request. Check its result before trying again.";
     expect(await screen.findByText(actionError)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Close dialog" }));
@@ -458,7 +460,7 @@ describe("simple two-account workspace", () => {
     expect(chooser.value).toBe("");
     expect(Array.from(chooser.options).map(option => option.value)).toEqual(["", source("weiwei", anotherProject.id).id]);
     await user.selectOptions(chooser, source("weiwei", anotherProject.id).id);
-    await user.click(screen.getByRole("button", { name: "Share", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect this chat", exact: true }));
     await within(team).findByRole("button", { name: source("weiwei", anotherProject.id).title });
     expect(mutations(`/workspaces/${anotherProject.id}/device/share`)[0]).toMatchObject({
       body: { source_id: source("weiwei", anotherProject.id).id, share_with_project: true },
@@ -478,7 +480,7 @@ describe("simple two-account workspace", () => {
       ? new Promise(resolve => { finishOldCatalog = resolve; })
       : Promise.resolve(reply({ connected: true, items: [source(uid, wid)] }));
     const user = await openSignedIn();
-    await user.click(screen.getByRole("button", { name: "Share a chat", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect a chat", exact: true }));
     await waitFor(() => expect(calls.some(call => call.path.endsWith("/device/chats"))).toBe(true));
     await user.click(screen.getByRole("button", { name: "Close dialog" }));
     await user.click(screen.getByRole("button", { name: "Projects", exact: true }));
@@ -497,18 +499,18 @@ describe("simple two-account workspace", () => {
     await openSharing(user);
     const chooser = screen.getByLabelText("Choose a chat") as HTMLSelectElement;
     expect(Array.from(chooser.options).map(option => option.value)).toEqual(["", source("weiwei").id]);
-    expect((screen.getByRole("button", { name: "Share", exact: true }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Connect this chat", exact: true }) as HTMLButtonElement).disabled).toBe(true);
     expect(shares()).toHaveLength(0);
     await user.selectOptions(chooser, source("weiwei").id);
     expect(shares()).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Share", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect this chat", exact: true }));
     expect(shares()).toHaveLength(1);
     expect(shares()[0]).toMatchObject({
       method: "POST", body: { source_id: source("weiwei").id, share_with_project: true, auto_sync: true }, authorization: "Bearer test-token-weiwei",
     });
-    expect(screen.queryByText(`Shared “${source("weiwei").title}”.`)).toBeNull();
+    expect(screen.queryByText(`Connected “${source("weiwei").title}”.`)).toBeNull();
     await act(async () => { rows = [shared("weiwei")]; finish(reply(rows[0], 201)); });
-    expect(await screen.findByText(`Shared “${source("weiwei").title}”.`)).toBeTruthy();
+    expect(await screen.findByText(`Connected “${source("weiwei").title}”.`)).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Shared chats" })).getByRole("button", { name: source("weiwei").title })).toBeTruthy();
     expect(progressCalls()).toHaveLength(0);
   });
@@ -552,7 +554,7 @@ describe("simple two-account workspace", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     await user.click(toggle);
     expect(shares()).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "Share", exact: true }));
+    await user.click(within(dialog).getByRole("button", { name: "Connect this chat", exact: true }));
     expect(shares()[0].body.auto_sync).toBe(false);
     const team = screen.getByRole("region", { name: "Shared chats" });
     expect(within(team).getByRole("switch").getAttribute("aria-checked")).toBe("false");
@@ -570,6 +572,65 @@ describe("simple two-account workspace", () => {
     expect(within(reopened).getByRole("switch").getAttribute("aria-checked")).toBe("false");
     await user.click(within(reopened).getByRole("button", { name: "Sync latest", exact: true }));
     expect(shares()[2].body).toEqual(shares()[1].body);
+  });
+
+  it("connects two chats independently and removes only the selected chat from the project", async () => {
+    const chats = [
+      { ...source("sophia"), hosted: true },
+      { ...source("sophia"), hosted: true, id: "another-source", external_id: "another-session", title: "Synthetic design review" },
+    ];
+    catalogReply = async () => reply({ hosted: true, connected: true, items: chats });
+    shareReply = async () => {
+      const request = shares().at(-1)!;
+      const chat = chats.find(item => item.id === request.body.source_id)!;
+      const receipt = { ...shared("sophia"), id: `receipt-${chat.id}`, external_id: chat.external_id,
+        title: chat.title, state: request.body.auto_sync ? "watching" as const : "paused" as const, sync_pending: false };
+      rows.push(receipt);
+      return reply(receipt, 201);
+    };
+    const user = await openSignedIn("sophia");
+    for (const chat of chats) {
+      await user.click(screen.getByRole("button", { name: "Connect a chat" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Connect a chat" }));
+      await user.selectOptions(await dialog.findByRole("combobox", { name: "Choose a chat" }), chat.id);
+      if (chat === chats[0]) await user.click(dialog.getByRole("switch"));
+      await user.click(dialog.getByRole("button", { name: "Connect this chat" }));
+      await screen.findByRole("button", { name: chat.title });
+    }
+    expect(shares().map(call => [call.body.source_id, call.body.auto_sync])).toEqual([[chats[0].id, true], [chats[1].id, false]]);
+    const team = within(screen.getByRole("region", { name: "Shared chats" }));
+    const removedRow = team.getByRole("button", { name: chats[1].title }).closest("article")!;
+    await user.click(within(removedRow).getByRole("button", { name: `Remove ${chats[1].title} from project` }));
+    let confirm = within(screen.getByRole("dialog", { name: "Remove chat from project?" }));
+    expect(confirm.getByText(chats[1].title, { exact: false })).toBeTruthy();
+    await user.click(confirm.getByRole("button", { name: "Cancel" }));
+    expect(mutations(`/conversations/receipt-${chats[1].id}`)).toEqual([]);
+    await user.click(team.getByRole("button", { name: chats[1].title }));
+    await screen.findByRole("region", { name: "Conversation transcript" });
+    await user.click(screen.getByRole("button", { name: `Remove ${chats[1].title} from project` }));
+    confirm = within(screen.getByRole("dialog", { name: "Remove chat from project?" }));
+    await user.click(confirm.getByRole("button", { name: "Remove", exact: true }));
+    const remaining = within(await screen.findByRole("region", { name: "Shared chats" }));
+    expect(remaining.queryByRole("button", { name: chats[1].title })).toBeNull();
+    expect(remaining.getByRole("switch", { name: `Auto-sync for ${chats[0].title}` }).getAttribute("aria-checked")).toBe("true");
+    expect(mutations(`/conversations/receipt-${chats[1].id}`)).toMatchObject([{ method: "PATCH", body: { state: "detached" } }]);
+    expect(mutations(`/conversations/receipt-${chats[0].id}`)).toEqual([]);
+    await user.click(remaining.getByRole("button", { name: chats[0].title }));
+    expect(await screen.findByRole("region", { name: "Conversation transcript" })).toBeTruthy();
+  });
+
+  it.each(["owner", "admin", "member"] as const)("shows teammate chat removal in the row and reader according to the viewer’s %s role", async role => {
+    members = members.map(member => member.user_id === "sophia" ? { ...member, role } : member);
+    const chat = shared("weiwei");
+    rows = [chat];
+    const user = await openSignedIn("sophia");
+    const row = screen.getByRole("button", { name: chat.title }).closest("article")!;
+    const allowed = role !== "member";
+    expect(!!within(row).queryByRole("button", { name: `Remove ${chat.title} from project` })).toBe(allowed);
+    await user.click(within(row).getByRole("button", { name: chat.title }));
+    await screen.findByRole("region", { name: "Conversation transcript" });
+    expect(!!screen.queryByRole("button", { name: `Remove ${chat.title} from project` })).toBe(allowed);
+    expect(mutations(`/conversations/${chat.id}`)).toEqual([]);
   });
 
   it("receives a teammate's newly shared chat through polling without reloading or sharing it", async () => {
@@ -678,7 +739,7 @@ describe("simple two-account workspace", () => {
     listReply = () => new Promise(resolve => { finishOldList = resolve; });
     await act(async () => { poll(); });
     await user.selectOptions(screen.getByLabelText("Choose a chat"), source("weiwei").id);
-    await user.click(screen.getByRole("button", { name: "Share", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect this chat", exact: true }));
     await within(screen.getByRole("region", { name: "Shared chats" })).findByRole("button", { name: source("weiwei").title });
     await act(async () => { finishOldList(reply([])); });
     expect(within(screen.getByRole("region", { name: "Shared chats" })).getByRole("button", { name: source("weiwei").title })).toBeTruthy();
@@ -732,8 +793,8 @@ describe("simple two-account workspace", () => {
     let pollRows!: () => void;
     vi.spyOn(window, "setInterval").mockImplementation((handler, delay) => { if (delay === 3000) pollRows = handler as () => void; return 1; });
     const user = await openSignedIn("sophia");
-    await user.click(screen.getByRole("button", { name: "Share a chat" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Share a chat" }));
+    await user.click(screen.getByRole("button", { name: "Connect a chat" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Connect a chat" }));
     await dialog.findByRole("heading", { name: "Connect this computer" });
     await user.click(dialog.getByRole("button", { name: "Copy setup prompt" }));
     expect(await navigator.clipboard.readText()).toContain("--enable-sharing");
@@ -751,12 +812,12 @@ describe("simple two-account workspace", () => {
       rows = [{ ...shared("sophia"), message_count: 0, event_count: 0, synced_at: null, sync_pending: true }];
       return reply(rows[0], 202);
     };
-    await user.click(dialog.getByRole("button", { name: "Share", exact: true }));
+    await user.click(dialog.getByRole("button", { name: "Connect this chat", exact: true }));
     expect(shares()[0]).toMatchObject({ body: { source_id: selected.id, auto_sync: true, share_with_project: true } });
     const team = within(screen.getByRole("region", { name: "Shared chats" }));
     expect(await team.findByText(/waiting for.*computer to upload/i)).toBeTruthy();
     expect(team.queryByText(other.title)).toBeNull();
-    expect(screen.queryByText(`Shared “${selected.title}”.`)).toBeNull();
+    expect(screen.queryByText(`Connected “${selected.title}”.`)).toBeNull();
     expect((team.getByRole("button", { name: selected.title, exact: true }) as HTMLButtonElement).disabled).toBe(true);
     rows = [{ ...shared("sophia"), sync_pending: false }];
     await act(async () => { pollRows(); });
@@ -784,10 +845,10 @@ describe("simple two-account workspace", () => {
       { ...source("sophia"), id: "computer-two:fiction", title: "Planning", provider: "codex", hosted: true },
     ];
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    const dialog = within(await screen.findByRole("dialog", { name: "Share a chat" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Connect a chat" }));
     expect(await dialog.findByRole("option", { name: "Planning · Claude Code" })).toBeTruthy();
     await user.selectOptions(dialog.getByRole("combobox"), dialog.getByRole("option", { name: "Planning · Codex" }));
-    await user.click(dialog.getByRole("button", { name: "Share", exact: true }));
+    await user.click(dialog.getByRole("button", { name: "Connect this chat", exact: true }));
     expect(shares().map(call => call.body)).toEqual([{ source_id: items[1].id, auto_sync: false, share_with_project: true }]);
   });
 
@@ -798,7 +859,7 @@ describe("simple two-account workspace", () => {
     const team = within(screen.getByRole("region", { name: "Shared chats" }));
     expect((team.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
     expect(team.queryByRole("button", { name: /Sync latest/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Share a chat" }));
+    await user.click(screen.getByRole("button", { name: "Connect a chat" }));
     expect(await screen.findByText(/Your connected computer is offline/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy setup prompt" })).toBeNull();
   });
@@ -894,7 +955,7 @@ describe("simple two-account workspace", () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await openProject(user);
-    await user.click(screen.getByRole("button", { name: "Share a chat", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Connect a chat", exact: true }));
     await waitFor(() => expect(calls.some(call => call.path.endsWith("/device/chats"))).toBe(true));
     await user.click(screen.getByRole("button", { name: "Close dialog" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));

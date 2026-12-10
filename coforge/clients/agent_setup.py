@@ -340,7 +340,7 @@ def pair(args, project, private, code):
             service.install(scope, runtime / 'sharing_worker.py', config, write_file, safe_dir)
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             raise SetupError(f'Background sharing setup needs attention. Run the same prompt to retry. {exc}') from None
-        print('Background helper started. Open Share a chat on the website to choose a chat.')
+        print('Background helper started. On the website, open Connect a chat and choose a title.')
     write_file(attempt, json_bytes({'profile': scope}))
     name = 'coforge-' + scope
     base = [sys.executable, '-I', str(launcher)]
