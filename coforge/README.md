@@ -5,7 +5,8 @@ A shared project space for teammates who each work with their own AI coding assi
 ## Share from your computer
 
 1. Open your project on CoForge and choose **Connect this computer**. Paste the setup prompt into Codex or Claude Code in the folder you want to share from. Approve the install if your assistant asks.
-2. Open **Share a chat**, pick a title and click **Share**. Turn on **Auto-sync** to include future messages. Only you see the picker. Teammates see the chats you share.
+2. Open **Connect a chat**, pick a title and click **Connect this chat**. Turn on **Auto-sync** to include future messages. Only you see the picker. Teammates see the chats you share.
+3. Under **Shared chats**, click the unlink icon below its download button, then confirm **Remove**. Your other chats keep their sync settings.
 
 Setup starts a helper under your own account on macOS or on Linux with user systemd. It resumes at sign-in and contacts the server from your computer. The website needs no access to your filesystem. Use the read-only option in device settings if you only want to retrieve shared project history.
 

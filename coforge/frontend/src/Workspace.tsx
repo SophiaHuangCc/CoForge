@@ -7,7 +7,7 @@ import { Dialog } from "./components";
 import { AgentPairing } from "./AgentPairing";
 import { InviteTeammate, JoinProject } from "./ProjectInvites";
 import { ProjectSettings } from "./ProjectSettings";
-import { AutoSync, CollaboratorChats, supportsAutoSync } from "./CollaboratorChats";
+import { AutoSync, CollaboratorChats, RemoveChatButton, supportsAutoSync } from "./CollaboratorChats";
 import { ComputersView } from "./team";
 import { ConversationView, toolLabel } from "./history";
 import type { AnswerSettings, Conversation, DeviceConnection, LocalSource } from "./conversationTypes";
@@ -305,6 +305,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
   const [promptCopied, setPromptCopied] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -321,12 +322,17 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
   const myRole = members.find(member => member.user_id === me.id)?.role;
   const canManage = canManageProject(myRole);
   const selectedRow = rows.find(row => row.id === selected);
+  const canRemove = (row: Conversation) => row.owner_id === me.id || canManage;
+  const removeTarget = rows.find(row => row.id === removeId && canRemove(row));
   const source = catalog.items.find(item => item.id === sourceId);
   const existingShare = source && rows.find(row => row.owner_id === me.id && row.provider === source.provider && row.external_id === source.external_id);
   const pickerAutoSync = chosenAutoSync ?? (existingShare ? existingShare.state !== "paused" : !source?.hosted);
   const stale = progress && (progress.stale || progress.source_conversations.length !== rows.length);
   const decisionsStale = decisions && (decisions.stale || decisions.source_conversations.length !== rows.length);
   function failed(err: unknown) { if (active.current) { if (err instanceof ApiError && err.status === 401) onExpired(); else setError(message(err)); } }
+  useEffect(() => {
+    if (removeId && !removeTarget) setRemoveId(null);
+  }, [removeId, removeTarget]);
   async function refreshMembers(signal: AbortSignal) {
     const version = membersVersion.current;
     try {
@@ -438,7 +444,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
       revision.current++; setRows(old => [{ ...receipt, owner_name: receipt.owner_name || me.name }, ...old.filter(row => row.id !== receipt.id)]);
       setShowShare(false);
       if (collaboratorId && collaboratorId !== me.id) setCollaboratorId(me.id);
-      if (!receipt.sync_pending) setNotice(previous ? `Updated “${receipt.title}”.` : `Shared “${receipt.title}”.`);
+      if (!receipt.sync_pending) setNotice(previous ? `Updated “${receipt.title}”.` : `Connected “${receipt.title}”.`);
     });
   }
   async function generate(kind: "brief" | "decisions") {
@@ -485,9 +491,24 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
       if (active.current) { revision.current++; setRows(old => old.map(item => item.id === row.id ? { ...item, ...result } : item)); }
     });
   }
+  function askToRemove(row: Conversation) {
+    if (canRemove(row)) { setError(""); setRemoveId(row.id); }
+  }
+  async function removeChat(row: Conversation) {
+    if (!canRemove(row)) return;
+    await action("remove", async () => {
+      await api(`/conversations/${encodeURIComponent(row.id)}`, json("PATCH", { state: "detached" }));
+      if (!active.current) return;
+      revision.current++;
+      setRows(current => current.filter(chat => chat.id !== row.id));
+      setProgress(null); setDecisions(null); setRemoveId(null);
+      if (selected === row.id) { setSelected(null); setFocus(null); }
+      setNotice(`Removed “${row.title}” from ${project.name}.`);
+    });
+  }
   return <>
     {reconnecting && <p className="cf-muted" role="status">Reconnecting to CoForge…</p>}
-    {error && !showShare && <div className="alert" role="alert">{error}<button className="text-button" onClick={() => { setError(""); void refreshRows().catch(failed); }}>Dismiss</button></div>}
+    {error && !showShare && !removeTarget && <div className="alert" role="alert">{error}<button className="text-button" onClick={() => { setError(""); void refreshRows().catch(failed); }}>Dismiss</button></div>}
     {notice && <div className="cf-notice" role="status"><Check size={16} />{notice}</div>}
     {showDevices ? <ProjectDevices project={project} me={me} canManage={canManage} onBack={() => setShowDevices(false)} onReadOnly={() => setAgentMode("read")} /> : selected ? <section className="cf-conversation">
       {selectedRow && <div className="cf-detail-actions">
@@ -495,13 +516,14 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
           ownerName={selectedRow.owner_name || selectedRow.owner_id}
           onChange={selectedRow.owner_id === me.id ? enabled => void setAutoSync(selectedRow, enabled) : undefined} />}
         <button className="secondary" disabled={!!busy} onClick={() => void downloadHistory(selectedRow)}><Download size={15} />Download chat (.txt)</button>
+        {canRemove(selectedRow) && <RemoveChatButton title={selectedRow.title} disabled={!!busy} onClick={() => askToRemove(selectedRow)} />}
       </div>}
       <ConversationView key={selected} id={selected} row={selectedRow} listLoaded={loaded} wid={wid} settings={settings} canManage={false} isOwner={canManage} focus={focus} presentation="workspace" onBack={() => { setSelected(null); setFocus(null); }} onGone={() => { setSelected(null); void refreshRows().catch(failed); }} onManage={() => undefined} onAsk={() => undefined} onOpenModel={() => setShowModel(true)} />
     </section> : <>
       <div className="cf-page-heading cf-project-heading">
         <div><h1>{project.name}</h1>{project.description && <p className="cf-muted">{project.description}</p>}</div>
         <div className="cf-actions">
-          <button className="primary" disabled={!!busy} onClick={openSharing}><Plus size={16} />Share a chat</button>
+          <button className="primary" disabled={!!busy} onClick={openSharing}><Plus size={16} />Connect a chat</button>
           <button className="secondary" disabled={!!busy || !rows.length} onClick={() => void downloadHistory()}><Download size={16} />Download project context</button>
           <button className="text-button" onClick={connectComputer}>Connect this computer</button>
           {canManage && <button className="cf-icon" aria-label="Project settings" title="Project settings" onClick={() => setShowSettings(true)}><Settings size={18} /></button>}
@@ -523,7 +545,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
           </details>
         </> : <p className="cf-small">{rows.length
           ? summaryModel ? `${modelProviderLabel(summaryProvider ?? null)} · ${summaryModel}` : "Summarize progress across everyone’s shared chats."
-          : "Share a chat to summarize the project."}</p>}
+          : "Connect a chat to summarize the project."}</p>}
       </section>
       <section className="cf-brief" aria-labelledby="project-decisions-heading">
         <div className="cf-brief-top">
@@ -547,7 +569,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
         </>}
       </section>
       <CollaboratorChats viewerId={me.id} members={members} rows={rows} loaded={loaded} busy={!!busy} selected={collaboratorId}
-        onSelect={setCollaboratorId} onOpen={open} onDownload={row => void downloadHistory(row)} onAutoSync={setAutoSync}
+        onSelect={setCollaboratorId} onOpen={open} onDownload={row => void downloadHistory(row)} canRemove={canRemove} onRemove={askToRemove} onAutoSync={setAutoSync}
         canSyncNow={row => !!syncSourceId(row)} onSyncNow={row => { const id = syncSourceId(row); if (id) void share(id, row); }} />
     </>}
     {agentMode && <AgentPairing project={project} account={me.id} sharing={agentMode === "sharing"} onClose={() => setAgentMode(null)} onManage={manageDevices}
@@ -565,19 +587,27 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
         setMembers(current => current.map(member => member.user_id === updated.user_id ? updated : member));
       }} onDeleted={onGone} />}
     {showInvite && canManage && <InviteTeammate wid={wid} onClose={() => setShowInvite(false)} />}
-    {showShare && <Dialog title="Share a chat" onClose={() => { if (!acting.current) setShowShare(false); }}>
-      <p className="cf-share-destination">Share with {project.name}</p>
+    {removeTarget && <Dialog title="Remove chat from project?" onClose={() => { if (!acting.current) { setError(""); setRemoveId(null); } }}>
+      <p>Remove <strong>{removeTarget.title}</strong> from <strong>{project.name}</strong>? This stops future updates and removes the chat from the team’s shared context. The original stays on its owner’s computer.</p>
+      {error && <p className="cf-error" role="alert">{error}</p>}
+      <div className="cf-confirm-actions">
+        <button className="secondary" disabled={!!busy} onClick={() => { setError(""); setRemoveId(null); }}>Cancel</button>
+        <button className="danger" disabled={!!busy} onClick={() => void removeChat(removeTarget)}>{busy === "remove" ? "Removing…" : "Remove"}</button>
+      </div>
+    </Dialog>}
+    {showShare && <Dialog title="Connect a chat" onClose={() => { if (!acting.current) setShowShare(false); }}>
+      <p className="cf-share-destination">Connect to {project.name}</p>
         {catalog.connected ? <><div className="cf-share-controls"><label className="screen-reader-only" htmlFor="share-chat">Choose a chat</label><select id="share-chat" value={sourceId} disabled={catalogLoading || !!busy} onChange={event => { setSourceId(event.target.value); setChosenAutoSync(null); }}><option value="">{catalogLoading ? "Finding chats…" : "Choose a chat"}</option>{catalog.items.map(item => <option key={item.id} value={item.id}>{item.title} · {toolLabel(item.provider)}</option>)}</select>
           <button className="cf-icon" aria-label="Refresh chats" title="Refresh chats" disabled={catalogLoading || !!busy} onClick={() => setCatalogAttempt(n => n + 1)}><RefreshCw size={17} /></button>
         </div>
-          {catalog.hosted && <p className="cf-small">Only you can see these titles until you share a chat.</p>}
+          {catalog.hosted && <p className="cf-small">Only you can see these titles until you connect a chat to the project.</p>}
           {source && <div className="cf-share-mode">
             <AutoSync title={source.title} enabled={pickerAutoSync} disabled={!!busy || !loaded} onChange={setChosenAutoSync} />
             <p className="cf-small">{pickerAutoSync ? "Share messages and tool activity, including future updates." : "Share the current messages and tool activity. Use Sync latest for future updates."}</p>
           </div>}
           <div className="cf-share-footer"><button className="primary" disabled={!source || !loaded || !!busy || catalogLoading || !!catalogError}
             onClick={() => source && void share(source.id, existingShare, existingShare ? chosenAutoSync ?? undefined : pickerAutoSync)}>
-            {busy === "share" ? "Syncing…" : existingShare ? "Sync latest" : "Share"}
+            {busy === "share" ? "Syncing…" : existingShare ? "Sync latest" : "Connect this chat"}
           </button></div>
           {!catalogLoading && !catalogError && !catalog.items.length && <p className="cf-muted">No chats found in the connected project folder yet.</p>}</>
           : catalog.offline ? <><p className="cf-muted" role="status">Your connected computer is offline. Its chats will appear here when it reconnects.</p>

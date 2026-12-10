@@ -17,7 +17,7 @@ function setupPrompt(server: string, workspace: string, account: string, code: s
   if (sharing) args.push("--enable-sharing");
   return [
     sharing
-      ? "Connect this assistant and its current project folder to CoForge. Install and start the background helper for my account so it keeps working after I close this chat. List this folder’s chat titles privately for me. Upload chat contents only when I select Share on the website, and keep a selected chat updated when I turn on auto-sync."
+      ? "Connect this assistant and its current project folder to CoForge. Install and start the background helper for my account so it keeps working after I close this chat. List this folder’s chat titles privately for me. Upload chat contents only when I select Connect this chat on the website, and keep a selected chat updated when I turn on auto-sync."
       : "Connect this assistant to my CoForge project from the current project directory for reading shared context.",
     `Download ${server}/api/agent/setup.py to a new, safely created temporary directory outside the project. Keep the download on this origin.`,
     `From the project directory, run python3 -I with the downloaded file followed by these separate arguments: ${JSON.stringify(args)}. Append --assistant codex for Codex or --assistant claude for Claude Code.`,
@@ -100,7 +100,7 @@ export function AgentPairing({ project, account, sharing = false, inline = false
     {inline && <h3>Connect this computer</h3>}
     {sharing ? <>
       <p>Open your project folder in Codex or Claude Code and paste this prompt. It starts a background helper for <strong>{project.name}</strong> on macOS or Linux with systemd.</p>
-      <p className="cf-small">Only you can see this assistant’s chat titles from that folder. Your team gets the contents of a chat when you select it and click Share.</p>
+      <p className="cf-small">Only you can see this assistant’s chat titles from that folder. Your team gets a chat’s contents when you select it and click Connect this chat.</p>
     </> : <p>Open Codex or Claude Code in your project folder and paste the setup prompt to read shared context from <strong>{project.name}</strong>.</p>}
     <p className="cf-small">The prompt includes a single-use code that expires in 10 minutes.</p>
     {!allowed && <p className="cf-error" role="alert">Open CoForge over HTTPS or on localhost to connect an assistant.</p>}

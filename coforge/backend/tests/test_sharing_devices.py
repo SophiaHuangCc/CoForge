@@ -1,7 +1,11 @@
 """The website authorizes a source. The device can only fulfill that selection."""
 
+import pytest
+
 from app import db
 from test_accounts import founder, project, server
+from test_project_context import model, _brief_mock
+from test_project_roles import team, promote
 from test_workflow import client, workspace
 
 
@@ -186,3 +190,65 @@ def test_hosted_account_can_resume_paired_computer_and_delete_project(server):
     with db.connect() as connection:
         for table in ('sharing_devices', 'conversations', 'conversation_messages', 'agent_connections', 'chat_activity_days'):
             assert connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('moderator', ['admin', 'creator'])
+def test_removing_chats_keeps_device_and_other_chats_syncing(team, model, moderator):
+    site, wid, accounts = team
+    promote(site, wid, accounts)
+    sharer, peer = accounts['member'], accounts['second-admin']  # second-admin is an ordinary member here.
+    device, assistant = pairing(site, wid, account=sharer)
+    project_url = f'/workspaces/{wid}'
+    entries = [{**CHAT, 'id': key, 'external_id': f'native-{key}', 'title': f'Synthetic chat {key}'}
+               for key in ('A', 'B', 'C')]
+    assert poll(site, device, items=entries) == []
+    choices = {item['external_id']: item['id'] for item in catalog(site, wid, sharer)['items']}
+    ids = {}
+    for entry in entries:
+        receipt = site.post(project_url + '/device/share', headers=sharer, json={
+            'source_id': choices[entry['external_id']], 'share_with_project': True, 'auto_sync': True})
+        receipt.raise_for_status()
+        ids[entry['id']] = receipt.json()['id']
+    versions = {job['conversation_id']: job['version'] for job in poll(site, device)}
+
+    def send_turn(cid, text, ordinal=1):
+        return site.post(f'/device/shares/{cid}/events', headers=device, params={'version': versions[cid]},
+                         json={'events': [{**EVENT, 'external_id': f'turn-{ordinal}', 'ordinal': ordinal, 'content': text}]})
+
+    for key, cid in ids.items():
+        send_turn(cid, f'Evidence for {key}.').raise_for_status()
+        site.post(f'/device/shares/{cid}/complete', headers=device, params={'version': versions[cid]},
+                  json={'status': 'ok'}).raise_for_status()
+    a, b, c = ids['A'], ids['B'], ids['C']
+    remove = {'state': 'detached'}
+    assert site.patch(f'/conversations/{a}', headers=peer, json=remove).status_code == 403
+    for cid, actor in ((a, sharer), (b, accounts[moderator])):
+        site.patch(f'/conversations/{cid}', headers=actor, json=remove).raise_for_status()
+        assert send_turn(cid, 'Late upload.', 2).status_code == 404
+        assert site.get(f'/conversations/{cid}', headers=peer).status_code == 404
+        assert site.get(f'/agent/conversations/{cid}/summary', headers=assistant).status_code == 404
+    assert [(job['conversation_id'], job['version']) for job in poll(site, device)] == [(c, versions[c])]
+    send_turn(c, 'Still syncing.', 2).raise_for_status()
+    assert site.post('/agent/check', headers=device).json()['can_share_selected_chats']
+    assert [row['id'] for row in site.get(project_url + '/conversations', headers=peer).json()] == [c]
+    for url, auth in ((project_url + '/history/export', peer), ('/agent/history/export', assistant)):
+        history = site.get(url, headers=auth)
+        history.raise_for_status()
+        assert 'Still syncing.' in history.text and a not in history.text and b not in history.text
+        assert 'Evidence for A.' not in history.text and 'Evidence for B.' not in history.text
+    _brief_mock(model[1])
+    for route in ('brief', 'decisions'):
+        if route == 'decisions':
+            model[1]['response'] = lambda *_: '{"decisions":[]}'
+        report = site.post(f'{project_url}/{route}', headers=peer)
+        report.raise_for_status()
+        assert [row['id'] for row in report.json()['source_conversations']] == [c]
+        assert {event['conversation_id'] for event in model[0][-1]['sources']} == {c}
+
+    # Only the original sharer can explicitly select their private source again.
+    choice = {'source_id': choices['native-A'], 'share_with_project': True, 'auto_sync': True}
+    assert site.post(project_url + '/device/share', headers=accounts[moderator], json=choice).status_code == 404
+    assert site.post(project_url + '/device/share', headers=sharer, json=choice).json()['id'] == a
+    assert send_turn(a, 'Obsolete version.', 2).status_code == 409
+    jobs = {job['conversation_id']: job['version'] for job in poll(site, device)}
+    assert set(jobs) == {a, c} and jobs[a] > versions[a] and jobs[c] == versions[c]

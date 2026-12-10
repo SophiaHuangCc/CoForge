@@ -95,3 +95,9 @@ The [final project evidence](final-project-evidence.md) records the four demo fe
 
 - The project issues a short-lived setup code. The installer gives the assistant read-only project access and starts a separate per-user sharing helper. macOS uses launchd, and Linux uses user systemd. SQLite stores each account’s private chat catalog and only publishes a transcript after its owner picks Share.
 - Rehearsal on macOS used a temporary home, a spare project folder and generated Codex and Claude Code logs. After the setup program exited, each background helper listed only its own eligible chat. The other account could read the selected chat, receive new messages with auto-sync on and fetch a manual update after it was turned off.
+
+
+## Per-chat project controls
+
+- Each shared chat has an unlink icon under Download. Confirmation names the chat and project. Removing a chat immediately excludes it from shared history, exports and AI inputs. The computer keeps syncing the other selected chats.
+- A three-chat browser rehearsal on one paired device verified cancellation, removal of two chats, continued updates for the third, and reconnection from the picker.
