@@ -123,6 +123,8 @@ def owned(db, principal, cid):
     row = db.execute('SELECT * FROM conversations WHERE id=? AND workspace_id=? AND owner_id=?', (cid, principal.workspace_id, principal.user_id)).fetchone()
     if not row:
         raise HTTPException(404, 'This conversation is not shared from your account in this project.')
+    if row['device_source_id'] is not None:
+        raise HTTPException(403, 'Manage this chat from its sharing controls on the website.')
     return row
 
 
@@ -179,6 +181,8 @@ def register_share(data, principal, *, expected=_ANY_SHARE, snapshot=None):
         active_connection(db, principal)
         row = db.execute('SELECT * FROM conversations WHERE workspace_id=? AND owner_id=? AND provider=? AND external_id=? AND source_kind=?',
                          (principal.workspace_id, principal.user_id, data.provider, data.external_id, 'connector')).fetchone()
+        if row and row['device_source_id'] is not None:
+            raise HTTPException(403, 'Manage this chat from its sharing controls on the website.')
         if expected is not _ANY_SHARE:
             # A change of state, scope, or source while the bridge was reading
             # must not revive a removed share or overwrite a new consent choice.
@@ -225,8 +229,13 @@ def manifest(cid: str, principal: Principal = Depends(capture_scope)):
     """What the server already holds, so a connector sends only the difference."""
     with connect() as db:
         row = owned(db, principal, cid)
-        events = {r['external_id']: [r['content_hash'], r['ordinal']] for r in db.execute('SELECT external_id,content_hash,ordinal FROM conversation_messages WHERE conversation_id=? AND active=1', (cid,))}
-        return {'state': row['state'], 'revision': row['revision'], 'detail': row['detail'], 'events': events}
+        return share_manifest(db, row)
+
+
+def share_manifest(db, row):
+    events = {r['external_id']: [r['content_hash'], r['ordinal']] for r in db.execute(
+        'SELECT external_id,content_hash,ordinal FROM conversation_messages WHERE conversation_id=? AND active=1', (row['id'],))}
+    return {'state': row['state'], 'revision': row['revision'], 'detail': row['detail'], 'events': events}
 
 
 @router.post('/sync/conversations/{cid}/events')

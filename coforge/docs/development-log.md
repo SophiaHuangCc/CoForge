@@ -90,3 +90,8 @@ At the user's request, removed unused legacy frontend components and types, excl
 ## Final project delivery
 
 The [final project evidence](final-project-evidence.md) records the four demo features, design choices, AI-assisted development, and how to verify and release a change. Keep supporting run links and review findings with the pull request.
+
+## One-paste chat sharing
+
+- The project issues a short-lived setup code. The installer gives the assistant read-only project access and starts a separate per-user sharing helper. macOS uses launchd, and Linux uses user systemd. SQLite stores each account’s private chat catalog and only publishes a transcript after its owner picks Share.
+- Rehearsal on macOS used a temporary home, a spare project folder and generated Codex and Claude Code logs. After the setup program exited, each background helper listed only its own eligible chat. The other account could read the selected chat, receive new messages with auto-sync on and fetch a manual update after it was turned off.

@@ -55,7 +55,10 @@ class QuestionInput(Input):
 
 
 def public(row):
-    return {k:row[k] for k in row.keys() if k not in ('source_locator','source_mtime','source_size')}
+    result = {k:row[k] for k in row.keys() if k not in ('source_locator','source_mtime','source_size','device_source_id','device_version','sync_pending')}
+    if row['device_source_id'] is not None:
+        result['sync_pending'] = bool(row['sync_pending'])
+    return result
 
 
 def local_only():
@@ -355,7 +358,11 @@ def change_conversation(cid:str,data:ChangeInput,uid=Depends(user)):
         # Auto-sync is the sharer's choice. Project moderation can still remove a share.
         if data.state in ('paused','watching') and uid!=row['owner_id']:raise HTTPException(403,'Only the person who shared this conversation can change auto-sync.')
         if data.title:db.execute('UPDATE conversations SET title=? WHERE id=?',(sources.redact(data.title),cid))
-        if data.state:db.execute('UPDATE conversations SET state=?,error=NULL WHERE id=?',(data.state,cid))
+        if data.state:
+            if row['device_source_id'] is not None:
+                db.execute('UPDATE conversations SET device_version=device_version+1,sync_pending=? WHERE id=?',
+                           (int(data.state=='watching'),cid))
+            db.execute('UPDATE conversations SET state=?,error=NULL WHERE id=?',(data.state,cid))
         return public(db.execute('SELECT * FROM conversations WHERE id=?',(cid,)).fetchone())
 
 

@@ -37,7 +37,7 @@ def test_scoped_only_to_member_and_project_and_stored_as_hash(client):
     assert conversation_sources.redact(f'Run setup with {code}') == 'Run setup with [REDACTED CREDENTIAL]'
     with db.connect() as conn:
         assert dict(conn.execute('SELECT * FROM agent_pairings').fetchone()) == {
-            'workspace_id': wid, 'user_id': 'weiwei', 'code_hash': digest(code), 'expires_at': issued['expires_at']}
+            'workspace_id': wid, 'user_id': 'weiwei', 'code_hash': digest(code), 'expires_at': issued['expires_at'], 'share_device': 0}
         assert conn.execute('SELECT count(*) FROM agent_connections').fetchone()[0] == 0
     result = redeem(client, code)
     assert result.status_code == 200 and result.headers['Cache-Control'] == 'no-store'

@@ -301,7 +301,7 @@ export function ComputersView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Any credential that works has to be here, even one with no scope from the API, or nobody could find and revoke it.
-  const devices = connections.filter((c) => c.state !== "revoked" && (c.can_capture || c.can_read_history || c.state === "active"));
+  const devices = connections.filter((c) => c.state !== "revoked" && (c.can_share_selected_chats || c.can_capture || c.can_read_history || c.state === "active"));
   const canReadHere = devices.some((c) => c.owner_id === meId && c.state === "active" && c.can_read_history);
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -339,7 +339,9 @@ export function ComputersView({
     <>
       <div className="heading">
         <div>
-          {manageOnly ? <h1>Connected devices</h1> : <>
+          {manageOnly ? <><h1>Connected devices</h1>
+            {devices.some(device => device.can_share_selected_chats) && <p>Pausing or revoking a paired computer also pauses or revokes its assistant’s access to this project.</p>}
+          </> : <>
             <div className="eyebrow">EACH TEAMMATE SHARES FROM THEIR OWN MACHINE</div>
             <h1>Connected computers.</h1>
             <p>
@@ -386,6 +388,7 @@ export function ComputersView({
                     <small>
                       {[
                         device.can_capture ? "Shares chats" : "",
+                        device.can_share_selected_chats ? "Shares chats you select" : "",
                         device.can_read_history ? "Reads shared history" : "",
                         device.read_context ? "Reads confirmed context" : "",
                       ]

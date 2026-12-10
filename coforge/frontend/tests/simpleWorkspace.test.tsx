@@ -722,17 +722,100 @@ describe("simple two-account workspace", () => {
     expect(mutations(`/workspaces/${project.id}/answering`)).toHaveLength(0);
   });
 
+  it("connects from the empty hosted picker, shares just the selected title and waits for the upload receipt", async () => {
+    let online = false;
+    const selected = { ...source("sophia"), id: "device:first", hosted: true };
+    const other = { ...selected, id: "device:second", title: "Another private title", external_id: "second" };
+    catalogReply = async () => reply({ hosted: true, connected: online, offline: false, items: online ? [other, selected] : [] });
+    intercept = (path, method) => path.endsWith("/agent-pairings") && method === "POST"
+      ? reply({ code: "demo-code", expires_at: new Date(Date.now() + 600000).toISOString() }, 201) : undefined;
+    let pollRows!: () => void;
+    vi.spyOn(window, "setInterval").mockImplementation((handler, delay) => { if (delay === 3000) pollRows = handler as () => void; return 1; });
+    const user = await openSignedIn("sophia");
+    await user.click(screen.getByRole("button", { name: "Share a chat" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Share a chat" }));
+    await dialog.findByRole("heading", { name: "Connect this computer" });
+    await user.click(dialog.getByRole("button", { name: "Copy setup prompt" }));
+    expect(await navigator.clipboard.readText()).toContain("--enable-sharing");
+    online = true;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    const choose = await dialog.findByRole("combobox", { name: "Choose a chat" });
+    await user.selectOptions(choose, selected.id);
+    expect(dialog.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    await user.click(dialog.getByRole("switch"));
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect((choose as HTMLSelectElement).value).toBe(selected.id);
+    expect(dialog.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(shares()).toHaveLength(0);
+    shareReply = async () => {
+      rows = [{ ...shared("sophia"), message_count: 0, event_count: 0, synced_at: null, sync_pending: true }];
+      return reply(rows[0], 202);
+    };
+    await user.click(dialog.getByRole("button", { name: "Share", exact: true }));
+    expect(shares()[0]).toMatchObject({ body: { source_id: selected.id, auto_sync: true, share_with_project: true } });
+    const team = within(screen.getByRole("region", { name: "Shared chats" }));
+    expect(await team.findByText(/waiting for.*computer to upload/i)).toBeTruthy();
+    expect(team.queryByText(other.title)).toBeNull();
+    expect(screen.queryByText(`Shared “${selected.title}”.`)).toBeNull();
+    expect((team.getByRole("button", { name: selected.title, exact: true }) as HTMLButtonElement).disabled).toBe(true);
+    rows = [{ ...shared("sophia"), sync_pending: false }];
+    await act(async () => { pollRows(); });
+    expect(team.queryByText(/waiting for.*computer to upload/i)).toBeNull();
+    expect((team.getByRole("button", { name: selected.title, exact: true }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(team.getByRole("button", { name: `Sync latest for ${selected.title}` }));
+    expect(shares()[1].body).toEqual({ source_id: rows[0].id, expected_share_id: rows[0].id, share_with_project: true });
+    rows = [{ ...rows[0], sync_pending: false, state: "paused", error: "The sharing computer could not read this chat." }];
+    await act(async () => { pollRows(); });
+    expect(team.getByText("The sharing computer could not read this chat.")).toBeTruthy();
+    expect((team.getByRole("button", { name: `Sync latest for ${selected.title}` }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("returns to the picker when the first device comes online and keeps both assistants individually selectable", async () => {
+    let items: LocalSource[] = [];
+    catalogReply = async () => reply({ hosted: true, connected: items.length > 0, offline: false, items });
+    intercept = path => path.endsWith("/agent-pairings")
+      ? reply({ code: "setup-code", expires_at: new Date(Date.now() + 600000).toISOString() }, 201) : undefined;
+    const user = await openSignedIn();
+    await user.click(screen.getByRole("button", { name: "Connect this computer" }));
+    await user.click(screen.getByRole("button", { name: "Copy setup prompt" }));
+    await waitFor(() => expect(calls.some(call => call.path.endsWith("/device/chats"))).toBe(true));
+    items = [
+      { ...source("weiwei"), id: "computer-one:fiction", title: "Planning", provider: "claude", hosted: true },
+      { ...source("sophia"), id: "computer-two:fiction", title: "Planning", provider: "codex", hosted: true },
+    ];
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    const dialog = within(await screen.findByRole("dialog", { name: "Share a chat" }));
+    expect(await dialog.findByRole("option", { name: "Planning · Claude Code" })).toBeTruthy();
+    await user.selectOptions(dialog.getByRole("combobox"), dialog.getByRole("option", { name: "Planning · Codex" }));
+    await user.click(dialog.getByRole("button", { name: "Share", exact: true }));
+    expect(shares().map(call => call.body)).toEqual([{ source_id: items[1].id, auto_sync: false, share_with_project: true }]);
+  });
+
+  it("shows a returning computer as offline and keeps a teammate’s hosted controls read-only", async () => {
+    rows = [{ ...shared("sophia"), sync_pending: false }];
+    catalogReply = async () => reply({ hosted: true, connected: false, offline: true, items: [] });
+    const user = await openSignedIn();
+    const team = within(screen.getByRole("region", { name: "Shared chats" }));
+    expect((team.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
+    expect(team.queryByRole("button", { name: /Sync latest/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Share a chat" }));
+    expect(await screen.findByText(/Your connected computer is offline/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy setup prompt" })).toBeNull();
+  });
+
   it.each(["weiwei", "sophia"] as const)("pairs %s only with the selected project and keeps device management available", async uid => {
     projects = [project, anotherProject];
     const target = `/workspaces/${anotherProject.id}/agent-pairings`;
     intercept = (path, method) => path === target && method === "POST"
       ? reply({ code: "short-test-code", expires_at: new Date(Date.now() + 600000).toISOString() }, 201) : undefined;
     devices[anotherProject.id] = [{ id: "existing", owner_id: uid, name: "Existing assistant", provider: "Codex",
-      state: "active", can_capture: false, can_read_history: true, created_at: "", last_seen_at: null }];
+      state: "active", can_capture: false, can_read_history: true, created_at: "", last_seen_at: null },
+      { id: "paired", owner_id: uid, name: "Chat sharing", provider: "CoForge", state: "paused",
+        can_share_selected_chats: true, can_capture: false, can_read_history: false, created_at: "", last_seen_at: null }];
     const user = await openProjects(uid);
     await openProject(user, anotherProject);
-    await user.click(screen.getByRole("button", { name: "Connect Codex or Claude Code" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Connect Codex or Claude Code" }));
+    await user.click(screen.getByRole("button", { name: "Connect this computer" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Connect this computer" }));
     expect(dialog.getByText(anotherProject.name)).toBeTruthy();
     expect(dialog.getByText(/expires in 10 minutes/)).toBeTruthy();
     expect(mutations(target)).toHaveLength(0);
@@ -743,14 +826,24 @@ describe("simple two-account workspace", () => {
     expect(text).toContain('python3 -I');
     expect(text).toContain("--assistant codex");
     expect(text).toContain("--assistant claude");
+    expect(text).toContain("--enable-sharing");
     expect(text).toContain(`"--workspace","${anotherProject.id}","--account","${uid}"`);
     expect(text).toContain("short-test-code");
     expect(text).not.toContain(anotherProject.name);
     expect(text).not.toContain(`test-token-${uid}`);
-    expect(mutations(target)).toMatchObject([{ authorization: `Bearer test-token-${uid}`, body: {} }]);
+    expect(mutations(target)).toMatchObject([{ authorization: `Bearer test-token-${uid}`, body: { share_device: true } }]);
     await user.click(dialog.getByRole("button", { name: "Manage connected devices" }));
     expect(await screen.findByRole("heading", { name: "Existing assistant" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Revoke" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(2);
+    expect(screen.getByText("Shares chats you select")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Connect for reading only" }));
+    const reading = within(screen.getByRole("dialog", { name: "Connect for reading only" }));
+    await user.click(reading.getByRole("button", { name: "Copy setup prompt" }));
+    expect(await reading.findByText(/Copied. Paste the prompt/)).toBeTruthy();
+    expect(await navigator.clipboard.readText()).not.toContain("--enable-sharing");
+    expect(mutations(target)[1].body).toEqual({});
+    await user.click(reading.getByRole("button", { name: "Close dialog" }));
     expect(mutations(`/workspaces/${anotherProject.id}/connections`)).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Back to Another project" }));
     expect(await screen.findByRole("heading", { name: anotherProject.name })).toBeTruthy();

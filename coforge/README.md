@@ -2,6 +2,13 @@
 
 A shared project space for teammates who each work with their own AI coding assistant. Pick a Codex or Claude Code chat on your computer and share it with your project. Teammates read a summary first and the full history when they need it, on the website or from their own assistant, and new messages keep arriving as you work. Nobody reaches into anyone else's computer.
 
+## Share from your computer
+
+1. Open your project on CoForge and choose **Connect this computer**. Paste the setup prompt into Codex or Claude Code in the folder you want to share from. Approve the install if your assistant asks.
+2. Open **Share a chat**, pick a title and click **Share**. Turn on **Auto-sync** to include future messages. Only you see the picker. Teammates see the chats you share.
+
+Setup starts a helper under your own account on macOS or on Linux with user systemd. It resumes at sign-in and contacts the server from your computer. The website needs no access to your filesystem. Use the read-only option in device settings if you only want to retrieve shared project history.
+
 ## Local workspace with two accounts
 
 Double-click [Start CoForge.command](Start%20CoForge.command), or run `python3 scripts/workspace.py`. Open [Weiwei](http://127.0.0.1:8020/?account=weiwei) and [Sophia](http://127.0.0.1:8020/?account=sophia) in separate tabs and sign in with the generated passwords in `.workspace/accounts.txt`.

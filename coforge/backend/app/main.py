@@ -24,6 +24,7 @@ from .conversations import router as conversations_router, watch_conversations
 from .history import router as history_router
 from .project_context import router as project_context_router
 from .project_admin import router as project_admin_router
+from .sharing_devices import router as sharing_devices_router
 
 @asynccontextmanager
 async def lifespan(app):
@@ -203,6 +204,7 @@ app.include_router(conversations_router)
 app.include_router(history_router)
 app.include_router(project_context_router)
 app.include_router(project_admin_router)
+app.include_router(sharing_devices_router)
 
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1,max_length=100)
@@ -378,7 +380,7 @@ def remove_member(wid: str,member_id: str,uid=Depends(user)):
         if target['role']=='admin' and role!='owner' and member_id!=uid:
             raise HTTPException(403,'Only the project owner can remove another admin.')
         db.execute('DELETE FROM memberships WHERE workspace_id=? AND user_id=?',(wid,member_id))
-        db.execute("UPDATE conversations SET state='paused',error='Source owner no longer has project access.' WHERE workspace_id=? AND owner_id=? AND source_kind IN ('local','connector') AND state!='detached'",(wid,member_id))
+        db.execute("UPDATE conversations SET state='paused',sync_pending=0,device_version=device_version+1,error='Source owner no longer has project access.' WHERE workspace_id=? AND owner_id=? AND source_kind IN ('local','connector') AND state!='detached'",(wid,member_id))
         db.execute("UPDATE agent_connections SET state='revoked',revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND owner_id=?",(wid,member_id))
     return {'user_id':member_id,'status':'removed','agent_credentials':'revoked','history':'preserved'}
 

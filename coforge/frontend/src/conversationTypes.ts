@@ -20,6 +20,7 @@ export type Conversation = {
   last_event_at?: string | null;
   revision: number;
   synced_at: string | null;
+  sync_pending?: boolean;
   checked_at: string | null;
   error: string | null;
   created_at: string;
@@ -146,6 +147,7 @@ export type DeviceConnection = {
   state: "active" | "paused" | "revoked";
   read_context?: boolean;
   can_capture: boolean;
+  can_share_selected_chats?: boolean;
   can_read_history: boolean;
   last_seen_at: string | null;
   created_at: string;
@@ -154,6 +156,7 @@ export type DeviceConnection = {
 };
 export type LocalSource = {
   id: string;
+  hosted?: boolean;
   provider: string;
   title: string;
   external_id: string;

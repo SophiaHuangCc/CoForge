@@ -1,31 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy } from "lucide-react";
-import { api, serverAddress } from "./api";
+import { api, json, serverAddress } from "./api";
 import { Dialog } from "./components";
 import type { Workspace } from "./types";
 
 type Pairing = { code: string; expires_at: string };
 type Prompt = { text: string; expires: number };
-const title = "Connect Codex or Claude Code";
 
 function allowsPairing(server: URL) {
   return server.protocol === "https:" ||
     (server.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(server.hostname));
 }
 
-function setupPrompt(server: string, workspace: string, account: string, code: string) {
+function setupPrompt(server: string, workspace: string, account: string, code: string, sharing: boolean) {
   const args = ["--server", server, "--project", ".", "--workspace", workspace, "--account", account];
+  if (sharing) args.push("--enable-sharing");
   return [
-    "Connect this assistant to my CoForge project from the current project directory.",
+    sharing
+      ? "Connect this assistant and its current project folder to CoForge. Install and start the background helper for my account so it keeps working after I close this chat. List this folder’s chat titles privately for me. Upload chat contents only when I select Share on the website, and keep a selected chat updated when I turn on auto-sync."
+      : "Connect this assistant to my CoForge project from the current project directory for reading shared context.",
     `Download ${server}/api/agent/setup.py to a new, safely created temporary directory outside the project. Keep the download on this origin.`,
     `From the project directory, run python3 -I with the downloaded file followed by these separate arguments: ${JSON.stringify(args)}. Append --assistant codex for Codex or --assistant claude for Claude Code.`,
     `Pass the following one-time pairing code as one line on the installer's standard input. Keep it out of arguments, files and shell history: ${code}`,
-    `Verify the connected workspace ID is ${JSON.stringify(workspace)} for account ${JSON.stringify(account)} and list its readable chats. If MCP tools are not available in this chat yet, use the fallback command printed by the installer. Fetch full transcripts only when I ask for project context.`,
+    `Verify the connected workspace ID is ${JSON.stringify(workspace)} for account ${JSON.stringify(account)}. ${sharing ? "Confirm the helper is running, then tell me to choose a chat on the CoForge website." : "List its readable chats. If MCP tools are not available in this chat yet, use the fallback command printed by the installer. Fetch full transcripts only when I ask for project context."}`,
   ].join("\n\n");
 }
 
-export function AgentPairing({ project, account, onManage, onClose }: {
-  project: Workspace; account: string; onManage: () => void; onClose: () => void;
+export function AgentPairing({ project, account, sharing = false, inline = false, onManage, onClose, onChoose, onCopied }: {
+  project: Workspace; account: string; sharing?: boolean; inline?: boolean;
+  onManage: () => void; onClose: () => void; onChoose?: () => void; onCopied?: () => void;
 }) {
   const server = new URL(serverAddress());
   const allowed = allowsPairing(server);
@@ -55,11 +58,11 @@ export function AgentPairing({ project, account, onManage, onClose }: {
     setBusy(true); setError("");
     try {
       const next = !fresh && prompt && prompt.expires > Date.now() ? Promise.resolve(prompt) :
-        api<Pairing>(`/workspaces/${encodeURIComponent(project.id)}/agent-pairings`, { method: "POST" }).then(pairing => {
+        api<Pairing>(`/workspaces/${encodeURIComponent(project.id)}/agent-pairings`, sharing ? json("POST", { share_device: true }) : { method: "POST" }).then(pairing => {
           const expires = Date.parse(pairing.expires_at);
           if (!active.current) throw new Error("Dialog closed.");
           if (!pairing.code || !Number.isFinite(expires) || expires <= Date.now()) throw new Error("The pairing code expired. Copy a new prompt.");
-          return { text: setupPrompt(server.origin, project.id, account, pairing.code), expires };
+          return { text: setupPrompt(server.origin, project.id, account, pairing.code, sharing), expires };
         });
       // Safari requires the clipboard call in the original click, even when its text is still loading.
       let copyingItem: Promise<boolean> | undefined;
@@ -80,7 +83,10 @@ export function AgentPairing({ project, account, onManage, onClose }: {
       }
       if (active.current) {
         if (value.expires <= Date.now()) { setPrompt(null); setStatus("expired"); }
-        else setStatus(copied ? "copied" : "manual");
+        else {
+          setStatus(copied ? "copied" : "manual");
+          if (copied) onCopied?.();
+        }
       }
     } catch (err) {
       if (active.current) setError(err instanceof Error ? err.message : "Could not prepare the setup prompt.");
@@ -90,12 +96,16 @@ export function AgentPairing({ project, account, onManage, onClose }: {
     }
   }
 
-  return <Dialog title={title} onClose={onClose}>
-    <p>Open Codex or Claude Code in your project folder and paste the setup prompt to read shared context from <strong>{project.name}</strong>.</p>
+  const content = <>
+    {inline && <h3>Connect this computer</h3>}
+    {sharing ? <>
+      <p>Open your project folder in Codex or Claude Code and paste this prompt. It starts a background helper for <strong>{project.name}</strong> on macOS or Linux with systemd.</p>
+      <p className="cf-small">Only you can see this assistant’s chat titles from that folder. Your team gets the contents of a chat when you select it and click Share.</p>
+    </> : <p>Open Codex or Claude Code in your project folder and paste the setup prompt to read shared context from <strong>{project.name}</strong>.</p>}
     <p className="cf-small">The prompt includes a single-use code that expires in 10 minutes.</p>
     {!allowed && <p className="cf-error" role="alert">Open CoForge over HTTPS or on localhost to connect an assistant.</p>}
     {error && <p className="cf-error" role="alert">{error}</p>}
-    {status === "copied" && !busy && !error && <p role="status">Copied. Paste the prompt into your assistant, then ask “Download project context” when you need it.</p>}
+    {status === "copied" && !busy && !error && <p role="status">{sharing ? "Copied. Paste the prompt into your assistant, then choose a chat here." : "Copied. Paste the prompt into your assistant, then ask “Download project context” when you need it."}</p>}
     {status === "expired" && <p role="status">This prompt expired. Copy a new one to connect.</p>}
     {status === "manual" && prompt && <label>Copy this setup prompt manually
       <textarea ref={field} readOnly value={prompt.text} rows={5} onFocus={event => event.currentTarget.select()} />
@@ -105,7 +115,9 @@ export function AgentPairing({ project, account, onManage, onClose }: {
         <Copy size={15} />{busy ? "Preparing prompt…" : status === "copied" ? "Copy new setup prompt" : "Copy setup prompt"}
       </button>
       {status === "manual" && <button className="text-button" disabled={busy} onClick={event => { if (event.detail < 2) void copy(true); }}>Get a new code</button>}
+      {onChoose && (status === "copied" || status === "manual") && <button className="secondary" onClick={onChoose}>Choose a chat</button>}
       <button className="text-button" onClick={onManage}>Manage connected devices</button>
     </div>
-  </Dialog>;
+  </>;
+  return inline ? content : <Dialog title={sharing ? "Connect this computer" : "Connect for reading only"} onClose={onClose}>{content}</Dialog>;
 }
