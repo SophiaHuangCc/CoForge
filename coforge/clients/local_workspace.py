@@ -12,26 +12,15 @@ import json
 import os
 from pathlib import Path
 import threading
-from typing import Literal
 from urllib.parse import urlsplit
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from starlette.routing import Mount
 
-from app import collaboration, conversation_sources, history
+from app import collaboration, conversation_sources, history, sharing_devices
 from app.auth import accounts_mode, authenticate, membership, user
 from app.db import connect
-
-
-class ShareSelection(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    source_id: str = Field(min_length=1, max_length=100)
-    share_with_project: Literal[True]
-    auto_sync: StrictBool | None = None
-    expected_share_id: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 def _projects(rows):
@@ -206,6 +195,8 @@ class LocalProfile:
                              if row['provider'] == entry['provider'] and row['external_id'] == entry['external_id']), None)
             if expected_share_id is not None and (not previous or previous['id'] != expected_share_id or previous['state'] == 'detached'):
                 raise HTTPException(409, 'This chat is no longer shared as selected. Select it again.')
+            if previous and 'sync_pending' in previous:
+                raise HTTPException(409, 'This chat syncs from its paired computer. Reconnect that computer to update it.')
             if previous and previous['detail'] != 'full':
                 raise HTTPException(409, 'This chat was shared with different detail settings. Manage its sharing before changing those settings.')
             signature = _fingerprint(entry)
@@ -244,7 +235,7 @@ class LocalProfile:
                 if stop and stop.is_set():
                     return
                 row = rows.get(cid)
-                if not row or row['state'] == 'detached':
+                if not row or row['state'] == 'detached' or 'sync_pending' in row:
                     del self.state['shares'][cid]
                     self.fingerprints.pop(cid, None)
                     self._save()
@@ -365,20 +356,33 @@ def register_local_workspace(app, *, workspace_id, profiles, directory):
     router = APIRouter()
 
     @router.get('/workspaces/{wid}/device/chats')
-    def chats(wid: str, request: Request, uid=Depends(user)):
+    def chats(wid: str, request: Request, response: Response, uid=Depends(user)):
         profile = bridge.authorize(wid, uid, request)
+        paired = sharing_devices.device_chats(wid, response, uid)
+        has_device = paired['connected'] or paired['offline']
         if not profile or not profile.approved:
-            return {'connected': False, 'items': []}
+            return paired if has_device else {'connected': False, 'items': []}
         try:
             items = [{key: row[key] for key in ('id', 'provider', 'external_id', 'title', 'project', 'updated_at')}
                      for row in profile.catalog()]
-            return {'connected': True, 'items': items, 'label': ', '.join(p.name for p in profile.approved)}
         except (profile.sources.SourceError, OSError):
+            if paired['connected']:
+                return paired
             raise HTTPException(503, 'The local chat list could not be read. Try again.') from None
+        if has_device:
+            # The same native chat can be available through both the local
+            # launcher and its paired helper. Present a single picker choice.
+            paired_keys = {(item['provider'], item['external_id']) for item in paired['items']}
+            items = paired['items'] + [item for item in items if (item['provider'], item['external_id']) not in paired_keys]
+            items.sort(key=lambda item: item['updated_at'], reverse=True)
+            return {**paired, 'items': items, 'connected': True, 'offline': False}
+        return {'connected': True, 'items': items, 'label': ', '.join(p.name for p in profile.approved)}
 
     @router.post('/workspaces/{wid}/device/share', status_code=201)
-    def share(wid: str, data: ShareSelection, request: Request, uid=Depends(user)):
+    def share(wid: str, data: sharing_devices.Selection, request: Request, uid=Depends(user)):
         profile = bridge.authorize(wid, uid, request)
+        if ':' in data.source_id or data.source_id == data.expected_share_id:
+            return sharing_devices.request_share(wid, data, uid)
         if not profile:
             raise HTTPException(409, 'Connect this computer before sharing a chat.')
         try:
@@ -386,9 +390,8 @@ def register_local_workspace(app, *, workspace_id, profiles, directory):
         except (profile.sources.SourceError, OSError) as error:
             raise HTTPException(422, str(error)) from None
 
-    # The root StaticFiles mount is deliberately last in the main application.
-    insertion = next((i for i, route in enumerate(app.router.routes) if isinstance(route, Mount) and route.path == ''), len(app.router.routes))
-    app.router.routes[insertion:insertion] = router.routes
+    # The loopback launcher supplies its own picker ahead of the hosted picker and static mount.
+    app.router.routes[0:0] = router.routes
     original_lifespan = app.router.lifespan_context
 
     @contextlib.asynccontextmanager

@@ -7,12 +7,15 @@ import getpass
 import hashlib
 import http.client
 import io
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shlex
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -127,8 +130,14 @@ def key(*parts):
     return hashlib.sha256('\0'.join(parts).encode()).hexdigest()
 
 
-def read_bundle(data):
+WORKER_MODULES = ('sharing_service.py', 'sharing_worker.py', 'conversation_sources.py',
+                  'coforge.py', 'context_agent.py', 'outbox.py')
+
+
+def read_bundle(data, sharing=False):
     required = ('context_agent.py', 'context_mcp.py', 'outbox.py', 'skills/coforge-project-context/SKILL.md')
+    if sharing:
+        required = tuple(dict.fromkeys(required + WORKER_MODULES))
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
         if len(entries) > 50 or len(entries) != len(set(i.filename for i in entries)):
@@ -245,14 +254,34 @@ def installed(action):
 
 def pair(args, project, private, code):
     server = origin(args.server)
-    attempt = private / ('pair-' + key(server, str(project), args.assistant, code) + '.json')
+    scope = key(server, args.workspace, args.account, str(project), args.assistant)[:20]
+    share = args.enable_sharing
+    binding = private.parent / 'sharing-devices' / scope
+    if share:
+        if sys.platform not in ('darwin', 'linux'):
+            raise SetupError('Background sharing is supported on macOS and Linux with systemd.')
+        safe_dir(binding.parent, private=True)
+        safe_dir(binding, private=True)
+        device_id_path = binding / 'install-id'
+        if read_file(device_id_path) is None:
+            write_file(device_id_path, secrets.token_hex(16).encode())
+        device_id = read_file(device_id_path).decode()
+        if not re.fullmatch(r'[0-9a-f]{32}', device_id):
+            raise SetupError('Invalid local device identity.')
+    attempt_id = key(server, str(project), args.assistant, code)
+    attempt = (binding if share else private) / ('pair-' + attempt_id + '.json')
     previous = read_file(attempt)
     if previous:
         receipt = json.loads(previous)
         if 'profile' in receipt:
             receipt = json.loads((private / receipt['profile'] / 'credential.json').read_bytes())
+            if share:
+                receipt['device_token'] = json.loads(read_file(binding / 'device.json'))['token']
     else:
-        receipt = request(server, '/agent/pairings/redeem', data={'code': code})
+        data = {'code': code}
+        if share:
+            data['device_id'] = device_id
+        receipt = request(server, '/agent/pairings/redeem', data=data)
     fields = ('token', 'user_id', 'workspace_id', 'workspace_name')
     if (not all(isinstance(receipt.get(k), str) and receipt[k] for k in fields)
             or not re.fullmatch(r'cf_agent_[A-Za-z0-9_-]{43}', receipt['token'])):
@@ -264,14 +293,23 @@ def pair(args, project, private, code):
             or checked.get('history_read_only') is not True or checked.get('can_read_history') is not True or checked.get('can_publish_summary') is not False
             or checked.get('can_capture') is not False or checked.get('can_read_context') is not False):
         raise SetupError('The credential does not match the expected read-only project and account.')
+    if share:
+        token = receipt.get('device_token')
+        if not isinstance(token, str) or not re.fullmatch(r'cf_agent_[A-Za-z0-9_-]{43}', token) or token == receipt['token']:
+            raise SetupError('This prompt does not authorize sharing. Copy a new computer setup prompt from your project.')
+        access = request(server, '/agent/check', token=token, data={})
+        if (access.get('workspace_id') != args.workspace or access.get('owner_id') != args.account
+                or access.get('can_share_selected_chats') is not True or access.get('can_capture') is not False
+                or access.get('can_read_context') is not False
+                or access.get('can_read_history') is not False):
+            raise SetupError('The sharing credential does not match this project, account, and permission.')
     if not previous:
         # A transient failure fetching the client can resume with the same prompt on this device.
-        write_file(attempt, json_bytes({k: receipt[k] for k in fields}))
+        write_file(attempt, json_bytes({k: receipt[k] for k in fields + (('device_token',) if share else ())}))
     listing = request(server, '/agent/conversations', token=receipt['token'])
     if listing.get('workspace_id') != receipt['workspace_id'] or not isinstance(listing.get('conversations'), list):
         raise SetupError('Could not verify shared chat access for this project.')
-    archive = read_bundle(request(server, '/client/download', token=receipt['token'], bundle=True))
-    scope = key(server, receipt['workspace_id'], receipt['user_id'], str(project), args.assistant)[:20]
+    archive = read_bundle(request(server, '/client/download', token=receipt['token'], bundle=True), sharing=share)
     profile = private / scope
     safe_dir(profile, private=True)
     # Publish the new credential only after all modules it needs are present together.
@@ -284,6 +322,25 @@ def pair(args, project, private, code):
     launcher = profile / 'agent_setup.py'
     write_file(launcher, Path(__file__).resolve().read_bytes())
     write_file(profile / 'credential.json', json_bytes({**{k: receipt[k] for k in fields}, 'server': server, 'runtime': client_dir.name}))
+    if share:
+        version = key(*(hashlib.sha256(archive[module]).hexdigest() for module in WORKER_MODULES))[:16]
+        runtime = binding / ('client-' + version)
+        safe_dir(runtime, private=True)
+        for module in WORKER_MODULES:
+            write_file(runtime / module, archive[module])
+        config = binding / 'device.json'
+        variable, folder = ('CODEX_HOME', '.codex') if args.assistant == 'codex' else ('CLAUDE_CONFIG_DIR', '.claude')
+        assistant_home = Path(os.environ.get(variable) or Path.home() / folder).expanduser().resolve()
+        write_file(config, json_bytes(dict(token=token, project=str(project), assistant=args.assistant, assistant_home=str(assistant_home),
+                                           server=server, workspace_id=args.workspace, user_id=args.account)))
+        spec = importlib.util.spec_from_file_location('coforge_sharing_service', runtime / 'sharing_service.py')
+        service = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(service)
+        try:
+            service.install(scope, runtime / 'sharing_worker.py', config, write_file, safe_dir)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise SetupError(f'Background sharing setup needs attention. Run the same prompt to retry. {exc}') from None
+        print('Background helper started. Open Share a chat on the website to choose a chat.')
     write_file(attempt, json_bytes({'profile': scope}))
     name = 'coforge-' + scope
     base = [sys.executable, '-I', str(launcher)]
@@ -307,9 +364,12 @@ def pair(args, project, private, code):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if sys.platform == 'darwin' and not ssl.get_default_verify_paths().cafile and Path('/etc/ssl/cert.pem').is_file():
+            os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')
         if len(argv) == 1 and argv[0] in ('read', 'export', 'mcp'):
             return installed(argv[0])
         parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--enable-sharing', action='store_true')
         parser.add_argument('--assistant', choices=['codex','claude'], required=True)
         parser.add_argument('--project', required=True)
         parser.add_argument('--server', required=True)

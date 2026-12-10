@@ -21,7 +21,7 @@ import "./workspace.css";
 
 const EMPTY_SETTINGS: AnswerSettings = { configured: false, provider: null, model: null, key_storage: "", mode: "not_configured" };
 const message = (error: unknown) => error instanceof Error ? error.message : "Something went wrong. Try again.";
-type Catalog = { items: LocalSource[]; connected: boolean; label?: string };
+type Catalog = { items: LocalSource[]; connected: boolean; hosted?: boolean; offline?: boolean; label?: string };
 type ProgressCitation = { conversation_id: string; ordinal: number; quote: string; title: string; owner_name: string };
 type ProjectSnapshot = {
   coverage: string; provider: string; model: string; generated_at: string; stale: boolean;
@@ -47,8 +47,8 @@ function SourceLinks({ citations, onOpen }: { citations: ProgressCitation[]; onO
     onClick={() => onOpen(citation.conversation_id, citation.ordinal)}>{citation.title} · #{citation.ordinal}</button>)}</div>;
 }
 
-function ProjectDevices({ project, me, canManage, onBack }: {
-  project: Project; me: Person; canManage: boolean; onBack: () => void;
+function ProjectDevices({ project, me, canManage, onBack, onReadOnly }: {
+  project: Project; me: Person; canManage: boolean; onBack: () => void; onReadOnly: () => void;
 }) {
   const [connections, setConnections] = useState<DeviceConnection[] | null>(null);
   const [error, setError] = useState("");
@@ -69,6 +69,7 @@ function ProjectDevices({ project, me, canManage, onBack }: {
     {error ? <div className="alert" role="alert">{error}<button className="text-button" onClick={() => setAttempt(n => n + 1)}>Retry</button></div>
       : <ComputersView wid={project.id} meId={me.id} isOwner={canManage} connections={connections ?? []}
           waiting={reconnecting ? "Reconnecting to CoForge…" : connections ? "" : "Loading devices…"} manageOnly onChanged={() => setAttempt(n => n + 1)} />}
+    <button className="text-button" onClick={onReadOnly}>Connect for reading only</button>
   </section>;
 }
 
@@ -300,7 +301,8 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
   const decisions = readableReport(savedDecisions, rows);
   const [collaboratorId, setCollaboratorId] = useState<string | null>(null);
   const [showModel, setShowModel] = useState(false);
-  const [showAgent, setShowAgent] = useState(false);
+  const [agentMode, setAgentMode] = useState<"sharing" | "read" | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
@@ -321,7 +323,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
   const selectedRow = rows.find(row => row.id === selected);
   const source = catalog.items.find(item => item.id === sourceId);
   const existingShare = source && rows.find(row => row.owner_id === me.id && row.provider === source.provider && row.external_id === source.external_id);
-  const pickerAutoSync = chosenAutoSync ?? (existingShare?.state !== "paused");
+  const pickerAutoSync = chosenAutoSync ?? (existingShare ? existingShare.state !== "paused" : !source?.hosted);
   const stale = progress && (progress.stale || progress.source_conversations.length !== rows.length);
   const decisionsStale = decisions && (decisions.stale || decisions.source_conversations.length !== rows.length);
   function failed(err: unknown) { if (active.current) { if (err instanceof ApiError && err.status === 401) onExpired(); else setError(message(err)); } }
@@ -347,21 +349,45 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
     }
   }
   useEffect(() => {
-    if (!showShare) return;
+    const waitingForSetup = agentMode === "sharing" && promptCopied;
+    if (!showShare && !waitingForSetup) return;
     const controller = new AbortController();
+    let timer: number | undefined;
+    let previouslyDisconnected = false;
+    let autoRefresh = false;
+    let pending = false;
     setCatalogLoading(true); setCatalogError("");
-    void catalogConnection.read<Catalog>(`/workspaces/${wid}/device/chats`, controller.signal)
-      .then(data => {
+    async function refresh() {
+      if (pending) return;
+      window.clearTimeout(timer); pending = true;
+      try {
+        const data = await catalogConnection.read<Catalog>(`/workspaces/${wid}/device/chats`, controller.signal);
         if (controller.signal.aborted) return;
-        setCatalog(data); setSourceId(value => data.items.some(item => item.id === value) ? value : "");
-      }).catch(err => {
+        autoRefresh = !!data.hosted || !data.connected;
+        setCatalog(data); setCatalogError("");
+        setSourceId(value => data.items.some(item => item.id === value) ? value : "");
+        if (waitingForSetup && previouslyDisconnected && data.connected) {
+          openSharing();
+          return;
+        }
+        previouslyDisconnected = !data.connected;
+        // A standalone launcher profile scans on demand. A connected helper updates its own title index.
+        if (autoRefresh) timer = window.setTimeout(() => void refresh(), 4000);
+      } catch (err) {
         if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 404) setCatalog({ connected: false, items: [] });
         else if (err instanceof ApiError && err.status === 401) onExpired();
         else setCatalogError(message(err));
-      }).finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
-    return () => controller.abort();
-  }, [wid, showShare, catalogAttempt, catalogConnection.read]);
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted) setCatalogLoading(false);
+      }
+    }
+    const onFocus = () => { if (autoRefresh) void refresh(); };
+    window.addEventListener("focus", onFocus);
+    void refresh();
+    return () => { controller.abort(); window.clearTimeout(timer); window.removeEventListener("focus", onFocus); };
+  }, [wid, showShare, agentMode, promptCopied, catalogAttempt, catalogConnection.read]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -393,20 +419,26 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
   function open(id: string, ordinal?: number) {
     setSelected(id); setFocus(ordinal === undefined ? null : { ordinal, nonce: Date.now() }); setNotice("");
   }
-  function localSource(row: Conversation) {
+  function syncSourceId(row: Conversation) {
+    if (row.owner_id === me.id && typeof row.sync_pending === "boolean") return row.id;
     if (row.owner_id !== me.id || row.source_kind !== "connector" || row.detail !== "full" || !catalog.connected || catalogError) return undefined;
-    return catalog.items.find(item => item.provider === row.provider && item.external_id === row.external_id);
+    return catalog.items.find(item => item.provider === row.provider && item.external_id === row.external_id)?.id;
   }
-  async function share(selectedSource: LocalSource, previous?: Conversation, autoSync?: boolean) {
+  function openSharing() {
+    setError(""); setSourceId(""); setChosenAutoSync(null); setAgentMode(null); setShowShare(true);
+  }
+  function connectComputer() { setPromptCopied(false); setShowShare(false); setAgentMode("sharing"); }
+  function manageDevices() { setAgentMode(null); setShowShare(false); setShowDevices(true); }
+  async function share(sourceId: string, previous?: Conversation, autoSync?: boolean) {
     await action("share", async () => {
       const receipt = await api<Conversation>(`/workspaces/${wid}/device/share`, json("POST", {
-        source_id: selectedSource.id, share_with_project: true, expected_share_id: previous?.id, auto_sync: autoSync,
+        source_id: sourceId, share_with_project: true, expected_share_id: previous?.id, auto_sync: autoSync,
       }));
       if (!active.current) return;
       revision.current++; setRows(old => [{ ...receipt, owner_name: receipt.owner_name || me.name }, ...old.filter(row => row.id !== receipt.id)]);
       setShowShare(false);
       if (collaboratorId && collaboratorId !== me.id) setCollaboratorId(me.id);
-      setNotice(previous ? `Updated “${receipt.title}”.` : `Shared “${receipt.title}”.`);
+      if (!receipt.sync_pending) setNotice(previous ? `Updated “${receipt.title}”.` : `Shared “${receipt.title}”.`);
     });
   }
   async function generate(kind: "brief" | "decisions") {
@@ -457,7 +489,7 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
     {reconnecting && <p className="cf-muted" role="status">Reconnecting to CoForge…</p>}
     {error && !showShare && <div className="alert" role="alert">{error}<button className="text-button" onClick={() => { setError(""); void refreshRows().catch(failed); }}>Dismiss</button></div>}
     {notice && <div className="cf-notice" role="status"><Check size={16} />{notice}</div>}
-    {showDevices ? <ProjectDevices project={project} me={me} canManage={canManage} onBack={() => setShowDevices(false)} /> : selected ? <section className="cf-conversation">
+    {showDevices ? <ProjectDevices project={project} me={me} canManage={canManage} onBack={() => setShowDevices(false)} onReadOnly={() => setAgentMode("read")} /> : selected ? <section className="cf-conversation">
       {selectedRow && <div className="cf-detail-actions">
         {supportsAutoSync(selectedRow) && <AutoSync title={selectedRow.title} enabled={selectedRow.state !== "paused"} disabled={!!busy}
           ownerName={selectedRow.owner_name || selectedRow.owner_id}
@@ -469,9 +501,9 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
       <div className="cf-page-heading cf-project-heading">
         <div><h1>{project.name}</h1>{project.description && <p className="cf-muted">{project.description}</p>}</div>
         <div className="cf-actions">
-          <button className="primary" disabled={!!busy} onClick={() => { setError(""); setSourceId(""); setChosenAutoSync(null); setShowShare(true); }}><Plus size={16} />Share a chat</button>
+          <button className="primary" disabled={!!busy} onClick={openSharing}><Plus size={16} />Share a chat</button>
           <button className="secondary" disabled={!!busy || !rows.length} onClick={() => void downloadHistory()}><Download size={16} />Download project context</button>
-          <button className="text-button" onClick={() => setShowAgent(true)}>Connect Codex or Claude Code</button>
+          <button className="text-button" onClick={connectComputer}>Connect this computer</button>
           {canManage && <button className="cf-icon" aria-label="Project settings" title="Project settings" onClick={() => setShowSettings(true)}><Settings size={18} /></button>}
         </div>
       </div>
@@ -516,9 +548,10 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
       </section>
       <CollaboratorChats viewerId={me.id} members={members} rows={rows} loaded={loaded} busy={!!busy} selected={collaboratorId}
         onSelect={setCollaboratorId} onOpen={open} onDownload={row => void downloadHistory(row)} onAutoSync={setAutoSync}
-        canSyncNow={row => !!localSource(row)} onSyncNow={row => { const item = localSource(row); if (item) void share(item, row); }} />
+        canSyncNow={row => !!syncSourceId(row)} onSyncNow={row => { const id = syncSourceId(row); if (id) void share(id, row); }} />
     </>}
-    {showAgent && <AgentPairing project={project} account={me.id} onClose={() => setShowAgent(false)} onManage={() => { setShowAgent(false); setShowDevices(true); }} />}
+    {agentMode && <AgentPairing project={project} account={me.id} sharing={agentMode === "sharing"} onClose={() => setAgentMode(null)} onManage={manageDevices}
+      onChoose={agentMode === "sharing" ? openSharing : undefined} onCopied={() => setPromptCopied(true)} />}
     {showSettings && canManage && <ProjectSettings project={project} members={members} isOwner={myRole === "owner"}
       viewerId={me.id} onInvite={() => { setShowSettings(false); setShowInvite(true); }}
       onMemberRemoved={id => {
@@ -537,15 +570,19 @@ function ProjectContent({ me, project, onExpired, onGone }: { me: Person; projec
         {catalog.connected ? <><div className="cf-share-controls"><label className="screen-reader-only" htmlFor="share-chat">Choose a chat</label><select id="share-chat" value={sourceId} disabled={catalogLoading || !!busy} onChange={event => { setSourceId(event.target.value); setChosenAutoSync(null); }}><option value="">{catalogLoading ? "Finding chats…" : "Choose a chat"}</option>{catalog.items.map(item => <option key={item.id} value={item.id}>{item.title} · {toolLabel(item.provider)}</option>)}</select>
           <button className="cf-icon" aria-label="Refresh chats" title="Refresh chats" disabled={catalogLoading || !!busy} onClick={() => setCatalogAttempt(n => n + 1)}><RefreshCw size={17} /></button>
         </div>
+          {catalog.hosted && <p className="cf-small">Only you can see these titles until you share a chat.</p>}
           {source && <div className="cf-share-mode">
             <AutoSync title={source.title} enabled={pickerAutoSync} disabled={!!busy || !loaded} onChange={setChosenAutoSync} />
             <p className="cf-small">{pickerAutoSync ? "Share messages and tool activity, including future updates." : "Share the current messages and tool activity. Use Sync latest for future updates."}</p>
           </div>}
           <div className="cf-share-footer"><button className="primary" disabled={!source || !loaded || !!busy || catalogLoading || !!catalogError}
-            onClick={() => source && void share(source, existingShare, existingShare ? chosenAutoSync ?? undefined : pickerAutoSync)}>
+            onClick={() => source && void share(source.id, existingShare, existingShare ? chosenAutoSync ?? undefined : pickerAutoSync)}>
             {busy === "share" ? "Syncing…" : existingShare ? "Sync latest" : "Share"}
           </button></div>
-          {!catalogLoading && !catalogError && !catalog.items.length && <p className="cf-muted">No chats in this computer’s approved project.</p>}</> : <p className="cf-muted">No local chat folder is connected.</p>}
+          {!catalogLoading && !catalogError && !catalog.items.length && <p className="cf-muted">No chats found in the connected project folder yet.</p>}</>
+          : catalog.offline ? <><p className="cf-muted" role="status">Your connected computer is offline. Its chats will appear here when it reconnects.</p>
+            <button className="secondary" onClick={connectComputer}>Connect this computer</button></>
+          : !catalogLoading && !catalogError && <AgentPairing project={project} account={me.id} sharing inline onManage={manageDevices} onClose={() => setShowShare(false)} />}
         {catalogConnection.reconnecting && <p className="cf-muted" role="status">Reconnecting to CoForge…</p>}
         {catalogError && <p className="cf-error" role="alert">{catalogError}</p>}
       {error && <p role="alert" className="cf-error">{error}</p>}

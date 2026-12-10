@@ -881,7 +881,37 @@ def _open_log(path):
         handle.close()
 
 
-def read_source(entry):
+def _cwd(row):
+    if not isinstance(row, dict):
+        return None
+    value = row.get('cwd')
+    if row.get('type') in ('session_meta', 'turn_context') and isinstance(row.get('payload'), dict):
+        value = row['payload'].get('cwd') or value
+    return value
+
+
+def _in_project(value, project):
+    if not isinstance(value, str) or not value or not Path(value).is_absolute():
+        return False
+    try:
+        return Path(value).resolve().is_relative_to(project)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _eligible(rows, project):
+    folders = [value for row in rows if (value := _cwd(row)) is not None]
+    return bool(folders) and all(_in_project(folder, project) for folder in folders)
+
+
+def _scoped_info(info, rows, project, native_id):
+    if project is not None:
+        info['eligible'] = _eligible(rows, project)
+        info['file_identity'] = not native_id
+    return info
+
+
+def read_source(entry, *, project=None):
     """`partial` means the caller left out parts it has already read, so finding nothing is not a problem.
     `past_limits` skips the size limits, which guard a first read. A chat the project already holds must
     not stop syncing because it grew, and nothing changes at the limit: below it, a log is read in full too."""
@@ -904,6 +934,8 @@ def read_source(entry):
         for path in paths:
             yield _NEW_FILE
             compressed = is_compressed(path)
+            confirmed_folders = set()
+            first_id = None
             with _open_log(path) as handle:
                 for line in iter(lambda: handle.readline(MAX_BYTES), ''):
                     if compressed and limited:
@@ -911,10 +943,24 @@ def read_source(entry):
                         if used > MAX_BYTES:  # Only known once it is unpacked.
                             raise TooLarge(TOO_LARGE)
                     try:
-                        yield json.loads(line)
+                        row = json.loads(line)
                     except (ValueError, RecursionError):
                         # Active logs can end with a partial write; the next poll retries.
                         continue
+                    if project is not None and isinstance(row, dict):
+                        folder = _cwd(row)
+                        if folder is not None and (not isinstance(folder, str) or folder not in confirmed_folders):
+                            if not _in_project(folder, project):
+                                raise SourceError('This chat includes a folder outside the connected project.')
+                            confirmed_folders.add(folder)
+                        if first_id is None:
+                            if entry['provider'] == 'claude':
+                                first_id = row.get('sessionId')
+                            elif row.get('type') == 'session_meta' and isinstance(row.get('payload'), dict):
+                                first_id = row['payload'].get('id') or row['payload'].get('session_id')
+                    yield row
+            if project is not None and (not confirmed_folders or str(first_id or path.stem) != entry['external_id']):
+                raise SourceError('This file no longer belongs to the selected project chat.')
 
     events = parse_events(records(), entry['provider'], entry.get('detail') or 'full')
     if not events and not entry.get('partial'):
@@ -926,6 +972,8 @@ def read_source(entry):
 
 def _read_index():
     names = {}
+    if not ROOTS.get('codex'):
+        return names
     path = default_roots()['codex'][0].parent / 'session_index.jsonl'
     if path.is_file():
         # Only metadata, never conversation bodies.
@@ -953,7 +1001,7 @@ def _label(value, limit):
     return redact(_valid_text(str(value)))[:limit]
 
 
-def _head_records(path, limit=40, max_bytes=512_000):
+def _head_records(path, limit=40, max_bytes=512_000, *, project=None):
     rows, used = [], 0
     with _open_log(path) as handle:
         for _ in range(limit):
@@ -967,6 +1015,10 @@ def _head_records(path, limit=40, max_bytes=512_000):
                 continue
             if isinstance(row, dict):
                 rows.append(row)
+                # Most logs start with project metadata. Stop inspecting an unrelated
+                # file as soon as its folder is known, even when more headroom remains.
+                if project is not None and _cwd(row) is not None and not _in_project(_cwd(row), project):
+                    break
     return rows
 
 
@@ -995,29 +1047,31 @@ def _first_human(rows, provider):
     return ''
 
 
-def _describe_codex(path, names):
-    head = _head_records(path)
+def _describe_codex(path, names, project=None):
+    head = _head_records(path, project=project) if project is not None else _head_records(path)
     meta = next((row.get('payload') for row in head if row.get('type') == 'session_meta' and isinstance(row.get('payload'), dict)), {})
     if is_compressed(path) and not meta:
         raise SourceError(f'{path.name} does not say which chat it belongs to.')
     source = meta.get('source')
     if meta.get('parent_thread_id') or meta.get('thread_source') in ('guardian_review', 'subagent') or (isinstance(source, dict) and 'subagent' in source):
         return None
-    external_id = str(meta.get('id') or meta.get('session_id') or path.stem)
-    return {'external_id': external_id, 'project': _label(Path(meta.get('cwd') or '').name, 200),
-            'title': names.get(external_id) or _first_human(head, 'codex')}
+    native_id = meta.get('id') or meta.get('session_id')
+    external_id = str(native_id or path.stem)
+    return _scoped_info({'external_id': external_id, 'project': _label(Path(str(meta.get('cwd') or '')).name, 200),
+            'title': names.get(external_id) or (_first_human(head, 'codex') if project is None else '')}, head, project, native_id)
 
 
-def _describe_claude(path, names):
+def _describe_claude(path, names, project=None):
     if path.name.startswith('agent-'):
         return None
-    head, tail = _head_records(path), _tail_records(path)
+    head = _head_records(path, project=project) if project is not None else _head_records(path)
+    tail = _tail_records(path) if project is None or _eligible(head, project) else []
     title = next((row.get('customTitle') for row in reversed(tail) if row.get('type') == 'custom-title' and row.get('customTitle')), '') \
         or next((row.get('customTitle') for row in reversed(head) if row.get('type') == 'custom-title' and row.get('customTitle')), '')
     context = next((row for row in head if row.get('sessionId') or row.get('cwd')), {})
     cwd = next((row.get('cwd') for row in head + tail if row.get('cwd')), '')
-    return {'external_id': str(context.get('sessionId') or path.stem), 'project': _label(Path(cwd).name, 200),
-            'title': _label(title, 160) or _first_human(head, 'claude')}
+    return _scoped_info({'external_id': str(context.get('sessionId') or path.stem), 'project': _label(Path(str(cwd)).name, 200),
+            'title': _label(title, 160) or (_first_human(head, 'claude') if project is None else '')}, head + tail, project, context.get('sessionId'))
 
 
 def _load_heads(cache_path):
@@ -1044,23 +1098,24 @@ def _save_heads(heads, cache_path):
         pass  # Only a cache: the next scan reads these files again.
 
 
-def _read_head(path):
+def _read_head(path, project=None):
     """Which chat a compressed rollout belongs to, None for a sub-thread, False if that can't be read.
     Its name can't say: a continuation is named after itself, and sub-threads are in Codex's index too."""
     try:
-        return _describe_codex(path, {})
+        return _describe_codex(path, {}, project)
     except (OSError, SourceError):
         return False
 
 
-def _compressed_heads(found, cache_path, on_slow=None):
+def _compressed_heads(found, cache_path, on_slow=None, project=None):
     """What is known of each compressed rollout. A rollout never changes once compressed and reading one
     costs a process, so each is read once. One this computer can't read is simply left out."""
+    rule = _HEAD_RULES if project is None else str(project) + str(_HEAD_RULES)
     heads = _load_heads(cache_path)
     fresh, missing = {}, []
     for status, path in found:
         known = heads.get(str(path))
-        if isinstance(known, list) and known[:2] == [status.st_size, status.st_mtime] and known[3:] == [_HEAD_RULES]:
+        if isinstance(known, list) and known[:2] == [status.st_size, status.st_mtime] and known[3:] == [rule]:
             fresh[str(path)] = known
         else:
             missing.append((status, path))
@@ -1068,9 +1123,10 @@ def _compressed_heads(found, cache_path, on_slow=None):
         if on_slow and len(missing) > 100:
             on_slow(f'Reading {len(missing):,} compressed Codex logs for the first time. This happens once.')
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for (status, path), info in zip(missing, pool.map(_read_head, (path for _, path in missing))):
+            read_head = _read_head if project is None else lambda path: _read_head(path, project)
+            for (status, path), info in zip(missing, pool.map(read_head, (path for _, path in missing))):
                 if info is not False:
-                    fresh[str(path)] = [status.st_size, status.st_mtime, info, _HEAD_RULES]
+                    fresh[str(path)] = [status.st_size, status.st_mtime, info, rule]
     if fresh != heads:
         if cache_path is None:
             _MEMORY_HEADS.clear()
@@ -1079,14 +1135,14 @@ def _compressed_heads(found, cache_path, on_slow=None):
     return fresh
 
 
-def _plain_head(path, provider, status, names, fresh):
+def _plain_head(path, provider, status, names, fresh, project=None):
     """Reuse only small picker metadata, never conversation bodies or selected history.
 
     Unlike compressed logs, these files can be appended, renamed or replaced. Check
     their identity and nanosecond change times on every scan. Codex's separate name
     index remains live even when the underlying log hasn't changed.
     """
-    key = (provider, str(path))
+    key = (provider, str(path), project)
     signature = (status.st_dev, status.st_ino, status.st_size,
                  status.st_mtime_ns, status.st_ctime_ns, _HEAD_RULES)
     known = _PLAIN_HEADS.get(key)
@@ -1096,15 +1152,16 @@ def _plain_head(path, provider, status, names, fresh):
         if not indexed_title or names.get(info['external_id']):
             fresh[key] = known
             return {**info, 'title': names.get(info['external_id']) or info['title']} if provider == 'codex' and info else info
-    info = _describe_codex(path, names) if provider == 'codex' else _describe_claude(path, names)
+    describe = _describe_codex if provider == 'codex' else _describe_claude
+    info = describe(path, names, project)
     fresh[key] = (signature, info, names.get(info['external_id']) if provider == 'codex' and info else None)
     return info
 
 
-def catalog(force=False, limit=500, head_cache=None, on_slow=None):
+def catalog(force=False, limit=500, head_cache=None, on_slow=None, *, project=None):
     """`head_cache` is a private file that keeps what compressed rollouts hold across runs."""
     # `at` starts at 0, which is not "just now" on Python 3.9, where the clock starts near 0 too.
-    if not force and _CACHE['at'] and time.monotonic() - _CACHE['at'] < 10:
+    if not force and _CACHE.get('project') == project and _CACHE['at'] and time.monotonic() - _CACHE['at'] < 10:
         return _CACHE['items']
     aliases = _read_index()
     names = {key: value[-1] for key, value in aliases.items()}
@@ -1128,9 +1185,10 @@ def catalog(force=False, limit=500, head_cache=None, on_slow=None):
                         if status.st_size:
                             candidates.append((status.st_mtime, provider, path, status))
     newest = sorted(candidates, key=lambda row: row[0], reverse=True)[:5000]
-    heads = _compressed_heads([(row[3], row[2]) for row in newest if is_compressed(row[2])], head_cache, on_slow)
+    heads = _compressed_heads([(row[3], row[2]) for row in newest if is_compressed(row[2])], head_cache, on_slow, project)
     plain_heads = {}
     grouped = {}
+    excluded = set()
     unread = []
     for mtime, provider, path, status in newest:
         try:
@@ -1141,25 +1199,33 @@ def catalog(force=False, limit=500, head_cache=None, on_slow=None):
                 info = heads[str(path)][2]
                 info = info and {**info, 'title': names.get(info['external_id']) or info['title']}
             else:
-                info = _plain_head(path, provider, status, names, plain_heads)
+                info = _plain_head(path, provider, status, names, plain_heads, project)
         except OSError:
             continue
         if not info:
             continue  # Sub-threads belong to their parent chat, not the picker.
         key = (provider, info['external_id'])
+        if project is not None and not info.get('eligible'):
+            excluded.add(key)
+            continue
         entry = grouped.get(key)
         # A resumed Claude session is filed under its parent's ID, but a person knows it by its own.
         stem = [path.stem] if provider == 'claude' and path.stem != info['external_id'] else []
         if entry:
+            if info.get('file_identity'):
+                entry['file_identity'] = True
             entry['paths'].insert(0, str(path.resolve()))
             entry['aliases'] += stem
             continue
         external_id = info['external_id']
-        title = info['title'] or f'{provider.title()} conversation · {external_id[-12:]}'
+        suffix = external_id[-12:] if project is None else hashlib.sha256(external_id.encode()).hexdigest()[:8]
+        title = info['title'] or f'{provider.title()} conversation · {suffix}'
         grouped[key] = {'id': hashlib.sha256((provider + '\0' + external_id).encode()).hexdigest(), 'provider': provider,
                         'external_id': external_id, 'title': title, 'aliases': aliases.get(external_id, []) if provider == 'codex' else stem,
                         'project': info['project'], 'updated_at': datetime.fromtimestamp(mtime, timezone.utc).isoformat(),
                         'path': str(path.resolve()), 'paths': [str(path.resolve())]}
+        if info.get('file_identity'):
+            grouped[key]['file_identity'] = True
     _PLAIN_HEADS.clear()
     _PLAIN_HEADS.update(plain_heads)
     # With no zstd, only the rollout named after a thread can be tied to it, and that is its oldest,
@@ -1172,6 +1238,8 @@ def catalog(force=False, limit=500, head_cache=None, on_slow=None):
             entry['paths'].append(str(path.resolve()))
         else:
             unlinked += 1
+    for key in excluded:
+        grouped.pop(key, None)
     can_read = bool(zstd_tool())
     for entry in grouped.values():
         if entry['provider'] == 'codex':
@@ -1180,7 +1248,7 @@ def catalog(force=False, limit=500, head_cache=None, on_slow=None):
             if not can_read and any(is_compressed(path) for path in entry['paths']):
                 entry['needs_zstd'] = True
     items = sorted(grouped.values(), key=lambda entry: entry['updated_at'], reverse=True)[:limit]
-    _CACHE.update(at=time.monotonic(), items=items, unread=unlinked)
+    _CACHE.update(at=time.monotonic(), items=items, unread=unlinked, project=project)
     return items
 
 

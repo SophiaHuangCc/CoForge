@@ -160,6 +160,14 @@ def initialize():
             code_hash TEXT NOT NULL UNIQUE,workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,
             PRIMARY KEY(workspace_id,user_id),
             FOREIGN KEY(workspace_id,user_id) REFERENCES memberships(workspace_id,user_id) ON DELETE CASCADE)""")
+        add_columns(db, 'agent_pairings', {'share_device': 'INTEGER NOT NULL DEFAULT 0'})
+        db.execute("""CREATE TABLE IF NOT EXISTS sharing_devices(
+            connection_id TEXT PRIMARY KEY REFERENCES agent_connections(id) ON DELETE CASCADE,
+            assistant_id TEXT NOT NULL UNIQUE REFERENCES agent_connections(id) ON DELETE CASCADE,
+            installation_id TEXT NOT NULL,workspace_id TEXT NOT NULL,owner_id TEXT NOT NULL,
+            catalog TEXT NOT NULL DEFAULT '[]',polled_at TEXT,
+            UNIQUE(workspace_id,owner_id,installation_id),
+            FOREIGN KEY(workspace_id,owner_id) REFERENCES memberships(workspace_id,user_id) ON DELETE CASCADE)""")
         legacy = False
         for index in db.execute('PRAGMA index_list(thread_updates)').fetchall():
             columns = [r['name'] for r in db.execute('PRAGMA index_info("' + index['name'].replace('"','""') + '")').fetchall()]
@@ -182,6 +190,8 @@ def initialize():
             db.execute('ALTER TABLE knowledge ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
         # Additive: shared history stores typed events and which computer sent them.
         add_columns(db, 'conversations', {
+            'device_source_id': 'TEXT', 'device_version': 'INTEGER NOT NULL DEFAULT 0',
+            'sync_pending': 'INTEGER NOT NULL DEFAULT 0',
             'connection_id': 'TEXT', 'device_name': 'TEXT', 'project_label': 'TEXT',
             'event_count': 'INTEGER NOT NULL DEFAULT 0', 'tool_count': 'INTEGER NOT NULL DEFAULT 0',
             'last_event_at': 'TEXT', 'detail': "TEXT NOT NULL DEFAULT 'messages'", 'source_event_total': 'INTEGER'})
@@ -192,6 +202,7 @@ def initialize():
             'can_capture': 'INTEGER NOT NULL DEFAULT 0', 'can_read_history': 'INTEGER NOT NULL DEFAULT 0',
             'history_read_only': 'INTEGER NOT NULL DEFAULT 0'})
         add_columns(db, 'questions', {'used_conversations': 'TEXT'})
+        db.execute('CREATE INDEX IF NOT EXISTS conversations_sharing_device ON conversations(connection_id) WHERE device_source_id IS NOT NULL')
         db.execute('CREATE INDEX IF NOT EXISTS conversation_messages_kind ON conversation_messages(conversation_id,active,kind,ordinal)')
         db.execute("UPDATE conversations SET event_count=message_count WHERE event_count=0 AND message_count>0")
         db.execute("UPDATE workspaces SET name='CoForge' WHERE id='demo-workspace' AND name='Shared Context'")

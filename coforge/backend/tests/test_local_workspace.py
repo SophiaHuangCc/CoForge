@@ -109,6 +109,41 @@ def restored_bridge(bridge, *, approved=True):
     }, bridge.directory)
 
 
+@pytest.mark.parametrize('launcher_approved', [True, False])
+def test_paired_picker_and_sync_latest_work_on_the_local_site(local_site, monkeypatch, launcher_approved):
+    client, bridge, auth, _, _ = local_site
+    profile = bridge.profiles['weiwei']
+    if not launcher_approved:
+        monkeypatch.setattr(profile, 'approved', ())
+        monkeypatch.setattr(profile, 'catalog', Mock(side_effect=AssertionError('Unapproved folder was scanned')))
+    wid = 'team-workspace'
+    code = client.post(f'/workspaces/{wid}/agent-pairings', headers=auth['weiwei'], json={'share_device': True}).json()['code']
+    device_token = client.post('/agent/pairings/redeem', json={'code': code, 'device_id': 'f' * 32}).json()['device_token']
+    device = {'Authorization': 'Bearer ' + device_token}
+    chat = {'id': 'from-helper', 'provider': 'claude', 'external_id': 'remote-chat', 'title': 'Paired chat',
+            'updated_at': '2026-12-10T10:00:00Z'}
+    client.post('/device/poll', headers=device, json={'items': [chat]}).raise_for_status()
+    picker = client.get(PATH + '/chats', headers=auth['weiwei']).json()
+    assert picker['connected'] and picker['hosted']
+    assert {item['title'] for item in picker['items']} == (
+        {'Paired chat', 'Synthetic allowed chat'} if launcher_approved else {'Paired chat'})
+    selected = next(item['id'] for item in picker['items'] if item.get('hosted'))
+    peer = client.get(PATH + '/chats', headers=auth['sophia']).json()
+    assert all(item['title'] != 'Paired chat' for item in peer['items'])
+    assert share(client, auth['sophia'], selected).status_code == 404
+    receipt = share(client, auth['weiwei'], selected, auto_sync=False).json()
+    cid = receipt['id']
+    assert receipt['sync_pending']
+    shortcut = {'source_id': cid, 'expected_share_id': cid, 'share_with_project': True}
+    assert client.post(PATH + '/share', headers={**auth['weiwei'], 'Origin': 'https://other.example'}, json=shortcut).status_code == 403
+    assert client.post(PATH + '/share', headers=auth['weiwei'], json=shortcut).json()['id'] == cid
+    job, = client.post('/device/poll', headers=device, json={}).json()['shares']
+    assert job['source_id'] == chat['id'] and job['conversation_id'] == cid
+    if launcher_approved:
+        local_source = next(item['id'] for item in picker['items'] if not item.get('hosted'))
+        assert 'sync_pending' not in share(client, auth['weiwei'], local_source).json()
+
+
 def test_real_accounts_get_only_their_own_private_catalog_and_index(local_site):
     client, bridge, auth, source, approved = local_site
     weiwei = client.get(PATH + '/chats', headers=auth['weiwei']).json()

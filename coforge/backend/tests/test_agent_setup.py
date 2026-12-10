@@ -234,3 +234,56 @@ def test_zip_extraction_and_project_skill_paths_are_confined(tmp_path):
     with pytest.raises(setup.SetupError):
         setup.skill(tmp_path, 'codex', 'coforge-test', b'contents', {'export':'command'})
     assert not list(elsewhere.iterdir())
+
+
+def test_computer_setup_retries_without_redeeming_twice_or_exposing_upload_key(local, monkeypatch):
+    from types import SimpleNamespace
+    home, project, _ = local
+    monkeypatch.setenv('HOME', str(home))
+    private = home / '.coforge/agent-pairings'
+    private.mkdir(parents=True, mode=0o700)
+    args = SimpleNamespace(server='https://coforge.example', assistant='codex', workspace='w', account='u', enable_sharing=True)
+    device_token = 'cf_agent_' + 'd' * 43
+    codes = []
+    attempts = []
+    bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, 'w') as archive_file:
+        for name in set(setup.WORKER_MODULES) | {'skills/coforge-project-context/SKILL.md', 'context_mcp.py'}:
+            path = CLIENTS / name if name != 'conversation_sources.py' else CLIENTS.parent / 'backend/app' / name
+            archive_file.write(path, 'coforge-client/' + name)
+
+    def request(server, path, *, token=None, data=None, bundle=False):
+        if path.endswith('/redeem'):
+            assert data['code'] == PAIR and len(data['device_id']) == 32
+            codes.append(data['device_id'])
+            return dict(token=TOKEN, device_token=device_token, user_id='u', workspace_id='w', workspace_name='Demo')
+        if path.endswith('/check'):
+            assert token in (TOKEN, device_token)
+            return dict(workspace_id='w', owner_id='u', history_read_only=True, can_read_history=token==TOKEN,
+                        can_share_selected_chats=token==device_token, can_publish_summary=False, can_capture=False, can_read_context=False)
+        assert token == TOKEN
+        if path.endswith('/conversations'):
+            return dict(workspace_id='w', conversations=[])
+        if path.endswith('/download'):
+            return archive_bytes
+        raise AssertionError(path)
+
+    archive_bytes = bundle.getvalue()
+    monkeypatch.setattr(setup, 'request', request)
+    def register(*args, **kwargs):
+        attempts.append(args)
+        fail = len(attempts) == 1
+        return subprocess.CompletedProcess(args[0], 1 if fail else 0)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(shutil, 'which', lambda *args, **kwargs: '/bin/systemctl')
+    monkeypatch.setattr(subprocess, 'run', register)
+    with pytest.raises(setup.SetupError, match='same prompt'):
+        setup.pair(args, project, private, PAIR)
+    for _ in range(2):
+        assert setup.pair(args, project, private, PAIR) == 0
+    assert len(codes) == 1
+    device, = (private.parent / 'sharing-devices').glob('*/device.json')
+    assert json.loads(device.read_bytes())['token'] == device_token
+    assert device.stat().st_mode & 0o077 == 0
+    for root in (private, project):
+        assert all(device_token.encode() not in f.read_bytes() for f in root.rglob('*') if f.is_file())

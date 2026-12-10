@@ -125,11 +125,11 @@ Choosing which local chats to share stays with the person who owns them. A conne
 
 The website button and the agent download produce the same kind of UTF-8 text file from one project. Each includes the full stored history that collaborators shared, with the same detail limits. The download itself makes no model call.
 
-1. Open your CoForge project, select **Connect Codex or Claude Code**, then **Copy setup prompt**.
-2. Paste the prompt into the agent chat in your local project folder. The agent installs the CoForge skill, registers MCP for the folder and checks access to the selected project. If that running chat has not loaded its new tools yet, the installer also provides a command it can use immediately.
+1. Open your CoForge project, select **Connect this computer**, then **Copy setup prompt**.
+2. Paste the prompt into the agent chat in your local project folder. The agent starts a per-user background helper, installs the CoForge skill and registers MCP for the folder. If that running chat has not loaded its new tools yet, the installer also provides a command it can use immediately.
 3. Ask **“Download project context.”** The agent can save the same shared history as the website. Each download creates a new text snapshot.
 
-The prompt contains a single-use code that expires in ten minutes. The installer exchanges it for a revocable credential tied to your CoForge account and this project. The credential stays in a private profile on that device, outside the project folder. For the one-Mac demo, copy the prompt from Weiwei’s tab into Claude Code and from Sophia’s tab into Codex.
+The prompt contains a single-use code that expires in ten minutes. The installer exchanges it for separate project credentials for reading and sharing. Both stay in private profiles outside the project folder. On the website, open **Share a chat**, choose a title, and share it. Switch **Auto-sync** on to send later messages while the computer is awake, signed in and online, even with the coding assistant closed. Turning it off keeps the existing shared copy. For the one-Mac demo, copy the prompt from Weiwei’s tab into Claude Code and from Sophia’s tab into Codex.
 
 The localhost address works for an agent on the same computer. For teammates on other computers, open the project's HTTPS address before copying the prompt. [Codex project MCP configuration](https://developers.openai.com/codex/mcp) · [Claude Code MCP scopes](https://code.claude.com/docs/en/mcp#installation-scopes)
 

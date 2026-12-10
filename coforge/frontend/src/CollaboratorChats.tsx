@@ -73,22 +73,27 @@ export function CollaboratorChats({ viewerId, members, rows, loaded, selected, b
       {!loaded && <p className="cf-muted" role="status">Loading chats…</p>}
       {loaded && !visible.length && <p className="cf-empty">{person ? person.name + " hasn’t shared any chats here yet." : "No shared chats yet."}</p>}
       {visible.map(row => {
-        const updated = row.last_event_at || row.synced_at || row.created_at;
+        const hosted = typeof row.sync_pending === "boolean";
+        const hasHistory = !hosted || !!row.synced_at || (row.event_count ?? row.message_count) > 0;
+        const updated = row.last_event_at || row.synced_at || (!hosted && row.created_at);
         return <article className="cf-chat" key={row.id}>
           <MessageSquare size={18} aria-hidden="true" />
-          <div><button className="cf-chat-title" onClick={() => onOpen(row.id)}>{row.title}</button>
+          <div><button className="cf-chat-title" disabled={!hasHistory} onClick={() => onOpen(row.id)}>{row.title}</button>
             <p>{!person && <>{row.owner_name || row.owner_id} · </>}{toolLabel(row.provider)} · {count(row.message_count, "message")}
               {updated && <> · <span>Last updated: <time dateTime={updated} title={new Date(updated).toLocaleString()}>{time(updated)}</time></span></>}
             </p>
             <div className="cf-row-sync">
               {supportsAutoSync(row) && <AutoSync title={row.title} enabled={row.state !== "paused"} disabled={busy} ownerName={row.owner_name || row.owner_id}
                 onChange={row.owner_id === viewerId ? enabled => onAutoSync(row, enabled) : undefined} />}
-              {canSyncNow(row) && <button className="text-button" disabled={busy} aria-label={`Sync latest for ${row.title}`}
+              {canSyncNow(row) && <button className="text-button" disabled={busy || row.sync_pending} aria-label={`Sync latest for ${row.title}`}
                 onClick={() => onSyncNow(row)}>Sync latest</button>}
-              {row.state !== "paused" && <State conversation={row} />}
+              {row.sync_pending ? <span className="cf-small" role="status">Waiting for the chat owner’s computer to upload.</span>
+                : hosted && row.error ? <span className="cf-small" role="status">{row.error}</span>
+                : !hasHistory ? <span className="cf-small">No messages uploaded yet.</span>
+                : row.state !== "paused" && <State conversation={row} />}
             </div>
           </div>
-          <button className="cf-icon" disabled={busy} aria-label={`Download ${row.title} as text`} title="Download chat (.txt)" onClick={() => onDownload(row)}><Download size={16} /></button>
+          <button className="cf-icon" disabled={busy || !hasHistory} aria-label={`Download ${row.title} as text`} title="Download chat (.txt)" onClick={() => onDownload(row)}><Download size={16} /></button>
         </article>;
       })}
     </section>

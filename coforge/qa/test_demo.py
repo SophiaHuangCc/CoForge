@@ -139,14 +139,14 @@ def test_project_from_chat_picker_to_agent(site):
             sophia.get_by_role("button", name="Download project context").click()
         shared_text = saved.value.path().read_bytes()
         assert claude.encode() in shared_text and codex.encode() in shared_text
-        sophia.get_by_role("button", name="Connect Codex or Claude Code").click()
+        sophia.get_by_role("button", name="Connect this computer").click()
         with sophia.expect_response(lambda r: r.url.endswith("/agent-pairings") and r.request.method == "POST") as issued:
             sophia.get_by_role("button", name="Copy setup prompt").click()
         expect(sophia.get_by_role("button", name="Copy new setup prompt")).to_be_visible()
         code = issued.value.json()["code"]
         prompt = sophia.evaluate("navigator.clipboard.readText()")
-        assert code in prompt and f"{url}/api/agent/setup.py" in prompt
-        grant = sophia.request.post(f"{url}/api/agent/pairings/redeem", data={"code": code})
+        assert code in prompt and "--enable-sharing" in prompt and f"{url}/api/agent/setup.py" in prompt
+        grant = sophia.request.post(f"{url}/api/agent/pairings/redeem", data={"code": code, "device_id": "3" * 32})
         assert grant.ok
         headers = {"Authorization": "Bearer " + grant.json()["token"]}
         exported = sophia.request.get(f"{url}/api/agent/history/export", headers=headers)

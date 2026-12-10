@@ -52,6 +52,11 @@ class ConnectionChange(CleanInput):
 
 class PairingInput(CleanInput):
     code: str = Field(min_length=1, max_length=128)
+    device_id: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
+
+
+class PairingOptions(CleanInput):
+    share_device: bool = False
 
 class ThreadInput(CleanInput):
     title: str = Field(min_length=1, max_length=160)
@@ -96,6 +101,7 @@ def public_connection(row):
     result['can_capture'] = bool(row['can_capture'])
     result['can_read_history'] = bool(row['can_read_history'])
     result['history_read_only'] = bool(row['history_read_only'])
+    result['can_share_selected_chats'] = bool(result.get('can_share_selected_chats'))
     if row['state'] != 'active':
         result['sync_status'] = row['state']
     elif not row['last_seen_at']:
@@ -152,16 +158,17 @@ def create_connection(wid: str, data: ConnectionInput, uid=Depends(user)):
 
 
 @router.post('/workspaces/{wid}/agent-pairings', status_code=201)
-def create_pairing(wid: str, response: Response, uid=Depends(user)):
+def create_pairing(wid: str, response: Response, options: PairingOptions | None = None, uid=Depends(user)):
     code = 'cf_pair_' + secrets.token_urlsafe(24)
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
         membership(db, wid, uid)
         expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
         # Generating a replacement immediately invalidates the previous unused code.
-        db.execute('''INSERT INTO agent_pairings(code_hash,workspace_id,user_id,expires_at) VALUES(?,?,?,?)
-            ON CONFLICT(workspace_id,user_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at''',
-            (digest(code), wid, uid, expires))
+        db.execute('''INSERT INTO agent_pairings(code_hash,workspace_id,user_id,expires_at,share_device) VALUES(?,?,?,?,?)
+            ON CONFLICT(workspace_id,user_id) DO UPDATE SET code_hash=excluded.code_hash,
+                expires_at=excluded.expires_at,share_device=excluded.share_device''',
+            (digest(code), wid, uid, expires, int(bool(options and options.share_device))))
     response.headers.update(NO_STORE)
     return {'code': code, 'expires_at': expires}
 
@@ -170,24 +177,48 @@ def create_pairing(wid: str, response: Response, uid=Depends(user)):
 def redeem_pairing(data: PairingInput, response: Response):
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute('''SELECT p.workspace_id,p.user_id,w.name FROM agent_pairings p JOIN workspaces w ON w.id=p.workspace_id
+        row = db.execute('''SELECT p.workspace_id,p.user_id,p.share_device,w.name FROM agent_pairings p JOIN workspaces w ON w.id=p.workspace_id
             WHERE p.code_hash=? AND p.expires_at>?''', (digest(data.code), now_iso())).fetchone()
         if not row:
             raise HTTPException(403, 'This setup code expired or was already used. Generate another in the project.', headers=NO_STORE)
         wid, uid = row['workspace_id'], row['user_id']
         membership(db, wid, uid)
+        if data.device_id and not row['share_device']:
+            raise HTTPException(403, 'This code grants read-only access. Generate a computer setup prompt in this project.', headers=NO_STORE)
         db.execute('DELETE FROM agent_pairings WHERE workspace_id=? AND user_id=?', (wid, uid))
         access = ConnectionInput(name='Project assistant', provider='MCP', can_read_history=True)
-        _, token = insert_connection(db, wid, uid, access, history_read_only=True)
+        assistant_id, token = insert_connection(db, wid, uid, access, history_read_only=True)
+        result = {'token': token, 'workspace_id': wid, 'user_id': uid, 'workspace_name': row['name']}
+        if data.device_id:
+            # This credential has no legacy capture or history-reading scopes. It
+            # can only publish titles and deliver a website-approved selection.
+            capture_id, result['device_token'] = insert_connection(db, wid, uid, ConnectionInput(
+                name='Chat sharing', provider='CoForge'), history_read_only=True)
+            previous = db.execute('''SELECT d.*,a.state FROM sharing_devices d JOIN agent_connections a ON a.id=d.connection_id
+                WHERE d.workspace_id=? AND d.owner_id=? AND d.installation_id=?''', (wid, uid, data.device_id)).fetchone()
+            if previous:
+                if previous['state'] == 'active':
+                    db.execute('''UPDATE conversations SET connection_id=?,device_version=device_version+1
+                        WHERE connection_id=? AND device_source_id IS NOT NULL''', (capture_id, previous['connection_id']))
+                else:
+                    db.execute("""UPDATE conversations SET state='paused',sync_pending=0,device_version=device_version+1
+                        WHERE connection_id=? AND device_source_id IS NOT NULL AND state!='detached'""", (previous['connection_id'],))
+                db.execute("UPDATE agent_connections SET state='revoked',revoked_at=? WHERE id IN (?,?)",
+                           (now_iso(), previous['connection_id'], previous['assistant_id']))
+                db.execute('DELETE FROM sharing_devices WHERE connection_id=?', (previous['connection_id'],))
+            db.execute('''INSERT INTO sharing_devices(connection_id,assistant_id,installation_id,workspace_id,owner_id)
+                VALUES(?,?,?,?,?)''', (capture_id, assistant_id, data.device_id, wid, uid))
     response.headers.update(NO_STORE)
-    return {'token': token, 'workspace_id': wid, 'user_id': uid, 'workspace_name': row['name']}
+    return result
 
 
 @router.get('/workspaces/{wid}/connections')
 def connections(wid: str, uid=Depends(user)):
     with connect() as db:
         membership(db, wid, uid)
-        return [public_connection(r) for r in db.execute('SELECT * FROM agent_connections WHERE workspace_id=? ORDER BY created_at DESC,id', (wid,))]
+        return [public_connection(r) for r in db.execute('''SELECT a.*,d.connection_id IS NOT NULL AS can_share_selected_chats
+            FROM agent_connections a LEFT JOIN sharing_devices d ON d.connection_id=a.id
+            WHERE a.workspace_id=? ORDER BY a.created_at DESC,a.id''', (wid,))]
 
 
 @router.patch('/connections/{cid}')
@@ -205,8 +236,20 @@ def change_connection(cid: str, data: ConnectionChange, uid=Depends(user)):
         # A paused computer is its owner's decision: a project owner can stop it but not restart it for them.
         if data.state == 'active' and row['owner_id'] != uid:
             raise HTTPException(403, 'Only the person who connected this computer can resume it.')
-        db.execute("UPDATE agent_connections SET state=?,revoked_at=CASE WHEN ?='revoked' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END WHERE id=?", (data.state, data.state, cid))
-        return public_connection(db.execute('SELECT * FROM agent_connections WHERE id=?', (cid,)).fetchone())
+        pair = db.execute('SELECT connection_id,assistant_id FROM sharing_devices WHERE connection_id=? OR assistant_id=?', (cid, cid)).fetchone()
+        ids = tuple(pair) if pair else (cid, cid)
+        db.execute("UPDATE agent_connections SET state=?,revoked_at=CASE WHEN ?='revoked' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END WHERE id IN (?,?)", (data.state, data.state, *ids))
+        if pair and data.state != 'active':
+            db.execute("""UPDATE sharing_devices SET catalog=CASE WHEN ?='revoked' THEN '[]' ELSE catalog END,
+                polled_at=NULL WHERE connection_id=?""", (data.state, pair['connection_id']))
+            db.execute('''UPDATE conversations SET device_version=device_version+1,sync_pending=0
+                WHERE connection_id=? AND device_source_id IS NOT NULL''', (pair['connection_id'],))
+            if data.state == 'revoked':
+                db.execute("""UPDATE conversations SET state='paused' WHERE connection_id=?
+                    AND device_source_id IS NOT NULL AND state!='detached'""", (pair['connection_id'],))
+        result = public_connection(db.execute('SELECT * FROM agent_connections WHERE id=?', (cid,)).fetchone())
+        result['can_share_selected_chats'] = bool(pair and pair['connection_id'] == cid)
+        return result
 
 
 @router.post('/agent/check')
@@ -214,12 +257,18 @@ def agent_check(principal: Principal = Depends(authenticate)):
     if not principal.connection_id:
         raise HTTPException(403, 'Use a project-scoped agent credential')
     with connect() as db:
-        db.execute("UPDATE agent_connections SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", (principal.connection_id,))
+        db.execute('BEGIN IMMEDIATE')
+        membership(db, principal.workspace_id, principal.user_id)
+        updated = db.execute("UPDATE agent_connections SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND state='active'", (principal.connection_id,))
+        if not updated.rowcount:
+            raise HTTPException(403, 'Connection is no longer active')
+        share_selected = db.execute('SELECT 1 FROM sharing_devices WHERE connection_id=?', (principal.connection_id,)).fetchone()
         workspace = db.execute('SELECT name FROM workspaces WHERE id=?', (principal.workspace_id,)).fetchone()
         return {'connection_id': principal.connection_id, 'workspace_id': principal.workspace_id, 'workspace_name': workspace['name'] if workspace else None,
                 'owner_id': principal.user_id, 'owner_name': display_name(db, principal.user_id), 'device_name': principal.device_name,
                 'can_read_context': principal.read_context, 'can_capture': principal.can_capture, 'can_read_history': principal.can_read_history,
                 'history_read_only': principal.history_read_only,
+                'can_share_selected_chats': bool(share_selected),
                 'can_publish_summary': principal.can_read_history and not principal.history_read_only, 'status': 'connected'}
 
 
@@ -379,7 +428,7 @@ def download_client(principal: Principal = Depends(authenticate)):
         raise HTTPException(403, 'This download requires sign-in or a paired assistant connection.')
     bundle = io.BytesIO()
     with zipfile.ZipFile(bundle, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in ('coforge.py', 'context_agent.py', 'context_mcp.py', 'outbox.py', 'skills/coforge-project-context/SKILL.md'):
+        for name in ('coforge.py', 'context_agent.py', 'context_mcp.py', 'outbox.py', 'sharing_worker.py', 'sharing_service.py', 'skills/coforge-project-context/SKILL.md'):
             archive.write(CLIENTS / name, 'coforge-client/' + name)
         # The connector and the server must redact and hash identically.
         archive.write(Path(__file__).with_name('conversation_sources.py'), 'coforge-client/conversation_sources.py')
