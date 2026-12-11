@@ -1,7 +1,0 @@
-{
-  "name": "cotaste",
-  "description": "Record a coding session's design decisions and reasons as a note in the repo, and read what teammates decided since your last look. No server and no account.",
-  "version": "1.0.0",
-  "repository": "https://github.com/SophiaHuangCc/CoForge",
-  "author": { "name": "CoTaste" }
-}

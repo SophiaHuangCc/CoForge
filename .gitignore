@@ -13,6 +13,3 @@ frontend/dist/
 .context-outbox/
 .context-*.json
 
-# User-downloaded local client bundle; maintained source lives in clients/.
-/cotaste-client/
-backend/.tunnel/
