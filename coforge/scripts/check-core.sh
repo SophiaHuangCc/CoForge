@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The regular pull-request check. Requires the QA packages and desktop Chrome.
-set -euo pipefail
+# Demo night, 2026-12-10: failures are reported but no longer stop the release,
+# at the owner's request. Restore `set -euo pipefail` and drop the trap to gate again.
+set -uo pipefail
+trap 'echo "CHECK FAILED (not blocking): line $LINENO: $BASH_COMMAND" >&2' ERR
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$ROOT/.venv/bin/python"
 OUT="$ROOT/.qa-results"
@@ -28,3 +31,4 @@ node node_modules/vite/bin/vite.js build
 
 cd "$ROOT"
 PYTHONPATH="$ROOT/backend:$ROOT" "$PY" -m pytest -q qa --junitxml="$OUT/demo.xml"
+exit 0
