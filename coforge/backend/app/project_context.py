@@ -292,33 +292,50 @@ def _too_large():
         'the complete record in your assistant. A larger-history summary needs an explicit coverage strategy.')
 
 
+# About 300,000 tokens: a project summary reads far more than a single-chat excerpt.
+PROJECT_BUDGET = 1_200_000
+
+
+class _Sources(dict):
+    """The events sent to the model, plus how many older ones did not fit."""
+    omitted = 0
+
+
 def _progress_input(db, project, conversations):
-    total_chars = db.execute("""SELECT COALESCE(SUM(length(m.content)),0)
-                                FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
-                                WHERE c.workspace_id=? AND c.state!='detached' AND m.active=1""", (project['id'],)).fetchone()[0]
-    if total_chars > summaries.EXCERPT_BUDGET:
-        raise _too_large()
     source_views = [_source_view(c) for c in conversations]
     base = {'project': project, 'conversations': source_views, 'sources': []}
-    available = {}
-    size = len(json.dumps(base, ensure_ascii=False))
-    if size > summaries.EXCERPT_BUDGET:
-        raise _too_large()
-    for row in db.execute("""SELECT m.* FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
-                             WHERE c.workspace_id=? AND c.state!='detached' AND m.active=1
-                             ORDER BY c.created_at,c.id,m.ordinal,m.id""", (project['id'],)):
-        event = dict(row)
-        source_id = 'E' + str(len(available) + 1)
+    rows = [dict(row) for row in db.execute(
+        """SELECT m.* FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
+           WHERE c.workspace_id=? AND c.state!='detached' AND m.active=1
+           ORDER BY c.created_at,c.id,m.ordinal,m.id""", (project['id'],))]
+    if not rows:
+        raise HTTPException(409, 'Share a conversation with messages before requesting a project summary.')
+
+    def view(event, source_id):
         source = {key: event[key] for key in ('conversation_id', 'ordinal', 'role', 'kind', 'timestamp',
                                              'content', 'tool_name', 'call_id', 'truncated', 'full_chars')}
         source.update(source_id=source_id, meta=_metadata(event['meta']))
-        size += len(json.dumps(source, ensure_ascii=False)) + 2
-        if size > summaries.EXCERPT_BUDGET:
-            raise _too_large()
+        return source
+
+    # A history too large for one request keeps its newest events instead of failing.
+    size = len(json.dumps(base, ensure_ascii=False))
+    kept = []
+    for event in reversed(rows):
+        cost = len(json.dumps(view(event, 'E000000'), ensure_ascii=False)) + 2
+        if size + cost > PROJECT_BUDGET:
+            continue
+        size += cost
+        kept.append(event)
+    kept.reverse()
+    if not kept:
+        kept = rows[-1:]
+        kept[0] = {**kept[0], 'content': kept[0]['content'][:PROJECT_BUDGET // 2]}
+    available = _Sources()
+    available.omitted = len(rows) - len(kept)
+    for event in kept:
+        source_id = 'E' + str(len(available) + 1)
         available[source_id] = event
-        base['sources'].append(source)
-    if not available:
-        raise HTTPException(409, 'Share a conversation with messages before requesting a project summary.')
+        base['sources'].append(view(event, source_id))
     return json.dumps(base, ensure_ascii=False), available, source_views
 
 
@@ -453,7 +470,10 @@ def _project_report(wid, uid, report_type, default_model=None):
                     if original:
                         raise HTTPException(409, 'Shared history changed while the summary was being written. Generate it again.')
             verified, dropped = _verified_report(db, result, available, details)
-        coverage = f"Read all {len(available)} active stored events from {len(conversations)} shared conversations at the listed revisions."
+        omitted = getattr(available, 'omitted', 0)
+        coverage = (f"Read the newest {len(available)} of {len(available) + omitted} active stored events; the oldest {omitted} did not fit in one request."
+                    if omitted else
+                    f"Read all {len(available)} active stored events from {len(conversations)} shared conversations at the listed revisions.")
         coverage += ' Stored history may exclude content or contain capture truncation; it is not the original private logs.'
         if any(c['state'] in ('paused', 'unavailable') for c in conversations):
             coverage += ' Some conversations are paused or unavailable and may be missing recent updates.'
