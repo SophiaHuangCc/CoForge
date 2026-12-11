@@ -362,7 +362,7 @@ describe("simple two-account workspace", () => {
     expect(progressCalls()).toHaveLength(0);
   });
 
-  it("offers sign-up on the regular sign-in page and starts server-code accounts with an empty project directory", async () => {
+  it("creates a private, empty account using only name, email and password from the regular sign-in page", async () => {
     const user = userEvent.setup();
     projects = [];
     intercept = (path, method) => path === "/auth/register" && method === "POST"
@@ -375,17 +375,19 @@ describe("simple two-account workspace", () => {
     await user.type(screen.getByLabelText("Name"), "New member");
     await user.type(screen.getByLabelText("Email"), "new@example.test");
     await user.type(screen.getByLabelText("Password"), "local-synthetic-password");
-    await user.click(screen.getByRole("button", { name: "Use a server sign-up code" }));
-    await user.type(screen.getByLabelText("Server sign-up code"), "synthetic-code");
+    const form = screen.getByRole("button", { name: "Create account" }).closest("form")!;
+    expect(Array.from(form.querySelectorAll("input")).map(input => input.type)).toEqual(["text", "email", "password"]);
+    expect(screen.queryByRole("button", { name: /invitation|sign-up code/i })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/No projects yet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "New Project" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: project.name })).toBeNull();
     expect(window.location.hash).toBe("");
-    expect(mutations("/auth/register")).toMatchObject([{ authorization: null, body: {
-      name: "New member", email: "new@example.test", password: "local-synthetic-password", signup_code: "synthetic-code",
-    } }]);
-    expect(mutations("/auth/register")[0].body).not.toHaveProperty("invite_code");
+    expect(mutations("/auth/register")).toHaveLength(1);
+    expect(mutations("/auth/register")[0].authorization).toBeNull();
+    expect(mutations("/auth/register")[0].body).toEqual({
+      name: "New member", email: "new@example.test", password: "local-synthetic-password",
+    });
     expect(mutations("/invites/accept")).toHaveLength(0);
     expect(calls.find(call => call.path === "/workspaces")?.authorization).toBe("Bearer test-token-sophia");
   });
@@ -412,7 +414,7 @@ describe("simple two-account workspace", () => {
     window.history.replaceState(null, "", `/?signup=1&invite=${code}#project/${project.id}`);
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Sign up" });
-    expect((screen.getByLabelText("Invitation link or code") as HTMLInputElement).value).toBe(code);
+    expect(screen.queryByLabelText("Invitation link or code")).toBeNull();
     await user.type(screen.getByLabelText("Name"), "Invited member");
     await user.type(screen.getByLabelText("Email"), "guest@example.test");
     await user.type(screen.getByLabelText("Password"), "local-synthetic-password");
@@ -434,16 +436,15 @@ describe("simple two-account workspace", () => {
       if (path === "/auth/register") return reply({ detail: "An account with this email already exists. Sign in instead." }, 409);
       if (path === "/invites/accept") return reply(project);
     };
-    window.history.replaceState(null, "", "/?signup=1");
+    window.history.replaceState(null, "", `/?invite=${code}`);
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Sign up" });
-    await user.type(screen.getByLabelText("Invitation link or code"), code);
     await user.type(screen.getByLabelText("Name"), "Existing member");
     await user.type(screen.getByLabelText("Email"), "sophia@coforge.local");
     await user.type(screen.getByLabelText("Password"), "synthetic-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect((await screen.findByRole("alert")).textContent).toContain("already exists");
-    expect((screen.getByLabelText("Invitation link or code") as HTMLInputElement).value).toBe(code);
+    expect(screen.queryByLabelText("Invitation link or code")).toBeNull();
     expect(sessionStorage.getItem("context-token")).toBeNull();
     expect(mutations("/invites/accept")).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Sign in", exact: true }));

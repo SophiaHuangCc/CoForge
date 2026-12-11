@@ -216,7 +216,9 @@ export default function App() {
     const code = invite;
     const finishInvite = () => {
       setInvite("");
-      window.history.replaceState(null, "", window.location.pathname);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invite");
+      window.history.replaceState(null, "", url);
     };
     void (async () => {
       // Someone who already has an account joins directly from an invitation link. The project list
@@ -740,13 +742,18 @@ export default function App() {
         invite={invite}
         error={error}
         setError={setError}
-        onSignedIn={(person, redeemed) => {
+        onSignedIn={(person, created, workspaceId) => {
           setError("");
-          if (redeemed) {
-            // Signing up with an invitation has already joined its project.
+          const url = new URL(window.location.href);
+          url.searchParams.delete("signup");
+          if (created) {
+            if (workspaceId) sessionStorage.setItem(PROJECT_KEY, workspaceId);
+            else sessionStorage.removeItem(PROJECT_KEY);
             setInvite("");
-            window.history.replaceState(null, "", window.location.pathname);
+            url.searchParams.delete("invite");
+            url.hash = "";
           }
+          window.history.replaceState(null, "", url);
           setMe(person);
         }}
       />

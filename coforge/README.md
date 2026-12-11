@@ -4,7 +4,7 @@ A shared project space for teammates who each work with their own AI coding assi
 
 ## Create an account
 
-Choose **Sign up** on the sign-in page. A project invitation opens registration and joins you to that project. If the server administrator gave you a sign-up code, you can use it to create an account and start your own project.
+Choose **Sign up** and enter your name, email and password. Your account starts with an empty **Projects** page. Choose **New Project** to start one, or open a teammate’s invitation to join their private project. Registering from an invitation opens that project immediately.
 
 ## Share from your computer
 
@@ -39,10 +39,10 @@ Open **http://127.0.0.1:8010** in two browser windows and sign in with the two d
 
 ```bash
 bash scripts/setup.sh                 # first time: Python 3.12+ and Node 22
-COFORGE_SIGNUP_CODE="pick-something-private" bash scripts/serve.sh
+bash scripts/serve.sh
 ```
 
-Put your own private code in place of `pick-something-private`: the server refuses that example as written. It listens on `127.0.0.1:8010`. Set `COFORGE_PORT` if that port is taken, for example by the demo, and `DATABASE_PATH` to keep its database somewhere other than `backend/team.db`.
+The server listens on `127.0.0.1:8010`. Set `COFORGE_PORT` if that port is taken, for example by the demo, and `DATABASE_PATH` to keep its database somewhere other than `backend/team.db`.
 
 Behind an HTTPS tunnel or proxy, also set `COFORGE_ALLOWED_HOSTS=your.host.example`, and open that address rather than 127.0.0.1, because invitation links are built from the address you open. A teammate who sees `Invalid host header` is using an address missing from `COFORGE_ALLOWED_HOSTS`: add it and restart the server. Every setting is in [Environment variables](docs/shared-history.md#environment-variables), and backing up and restarting are in [the handoff](docs/handoff.md#running-a-team-server).
 

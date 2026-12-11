@@ -37,9 +37,9 @@ A restart drops provider keys typed into the website, because they are kept only
 ### Hosting the website
 
 1. Build the release with `bash scripts/setup.sh`. Run one always-on instance of `bash scripts/serve.sh` under the host's service manager, with automatic restart on exit and startup on boot. For example, a systemd service can use `ExecStart=/bin/bash /opt/coforge/scripts/serve.sh`, `Restart=always` and `RestartSec=2s`. Run it as an unprivileged service user and enable the unit at boot. [systemd service settings](https://man7.org/linux/man-pages/man5/systemd.service.5.html)
-2. Set `DATABASE_PATH` to an absolute path on a persistent volume, for example `/var/lib/coforge/team.db`. Mount the directory so SQLite's sidecar files persist too. Give the service user write access. Set a private `COFORGE_SIGNUP_CODE` in the service environment and set `COFORGE_ALLOWED_HOSTS` to the public hostname.
+2. Set `DATABASE_PATH` to an absolute path on a persistent volume, for example `/var/lib/coforge/team.db`. Mount the directory so SQLite's sidecar files persist too. Give the service user write access. Set `COFORGE_ALLOWED_HOSTS` to the public hostname.
 3. Serve `/`, `/assets/*` and `/api/*` through the same HTTPS hostname. Forward their original paths and `Host` header to the app. Keep the default loopback bind for a proxy on the same host. If the provider's router requires a network bind, set `COFORGE_HOST=0.0.0.0` and `COFORGE_PORT` to its assigned port.
-4. Route traffic when `GET /api/ready` returns 200. It checks that the app can read the built home page and query the workspace database. `GET /api/health` reports whether the process is responding. After deploying, open the public URL, sign in, restart the service, and confirm the same project opens again. On a fresh database, create the first account at `/?advanced=1` using the private sign-up code.
+4. Route traffic when `GET /api/ready` returns 200. It checks that the app can read the built home page and query the workspace database. `GET /api/health` reports whether the process is responding. After deploying, open the public URL, sign in, restart the service, and confirm the same project opens again. On a fresh database, open `/?signup=1`, register with a name, email and password, and choose **New Project**. Only project members can access that project.
 
 ## Setting up an AI model
 
@@ -100,7 +100,7 @@ After that, any member's request for a summary or an answer can send excerpts of
 - Writes use secure delete, and a delete rewrites the database file, so old versions of rewritten events go too. The database is created readable only by its owner.
 - A new credential has no legacy context access unless it asks. Project names and descriptions, computer names and edited titles are redacted.
 - Demo mode refuses peers beyond this computer and ignores `COFORGE_ALLOWED_HOSTS`, a mistyped `COFORGE_AUTH` stops the server, and a team server never reads local logs, even for a chat attached in demo mode.
-- Guessing the sign-up code is throttled, and revoking a used invitation says there was nothing to revoke.
+- The November release throttled attempts against its registration code. It also reported when an invitation had already been used.
 - A timestamp more than a day ahead no longer moves a chat up the list.
 
 **Capture**
@@ -139,7 +139,7 @@ Each item came from following the docs literally on a copy, with synthetic data.
 - A stored event always keeps its position, and the reply's `moved` says where it is. Only new events can move, and later new events in the batch follow them, so one computer's turns stay in log order. A batch that would pass position 2^40 gets a 422.
 - `POST /agent/updates` now needs `read_context` and redacts on the server, and the MCP adapter doesn't list the two legacy tools without that scope. It also now runs under `python3 -I`.
 - `list_shared_conversations` finds "Claude Code", "Claude" and "Codex", and `GET /workspaces/{wid}/conversations` takes an optional `q`.
-- `serve.sh` refuses a bad `COFORGE_ALLOWED_HOSTS`, `0.0.0.0` with nothing allowed, a blank sign-up code and the README's example. Its banner prints the address to open.
+- The launcher added checks for invalid `COFORGE_ALLOWED_HOSTS` values and a `0.0.0.0` bind without allowed hosts. Its banner prints the address to open.
 
 **Connector**
 - `preview --all` also prints each event's other fields. `status` lists everything you share in the project and says which computer each chat comes from.

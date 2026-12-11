@@ -7,15 +7,13 @@ export type AccountSession = { user_id: string; name: string; token: string; wor
 
 export function WorkspaceAccount({ email, setEmail, error, setError, onSignedIn }: {
   email: string; setEmail: (value: string) => void; error: string; setError: (value: string) => void;
-  onSignedIn: (session: AccountSession, created: boolean, invitation: string) => void;
+  onSignedIn: (session: AccountSession, created: boolean) => void;
 }) {
   const params = new URLSearchParams(window.location.search);
-  const [creating, setCreating] = useState(() => !!params.get("invite") || params.get("signup") === "1");
-  const [useServerCode, setUseServerCode] = useState(false);
+  const invitation = params.get("invite");
+  const [creating, setCreating] = useState(() => !!invitation || params.get("signup") === "1");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [invitation, setInvitation] = useState(() => params.get("invite") || "");
-  const [serverCode, setServerCode] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
 
@@ -24,7 +22,7 @@ export function WorkspaceAccount({ email, setEmail, error, setError, onSignedIn 
     if (creating) url.searchParams.delete("signup");
     else url.searchParams.set("signup", "1");
     window.history.replaceState(null, "", url);
-    setCreating(!creating); setError(""); setPassword(""); setServerCode("");
+    setCreating(!creating); setError(""); setPassword("");
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -35,10 +33,10 @@ export function WorkspaceAccount({ email, setEmail, error, setError, onSignedIn 
       const session = creating
         ? await api<AccountSession>("/auth/register", json("POST", {
             ...credentials, name: name.trim(),
-            ...(useServerCode ? { signup_code: serverCode.trim() } : { invite_code: invitationCode(invitation) }),
+            ...(invitation ? { invite_code: invitationCode(invitation) } : {}),
           }))
         : await api<AccountSession>("/auth/login", json("POST", credentials));
-      onSignedIn(session, creating, useServerCode ? "" : invitation);
+      onSignedIn(session, creating);
     } catch (err) {
       setError(err instanceof Error ? err.message : creating ? "Could not create your account." : "Could not sign in.");
     } finally {
@@ -56,14 +54,6 @@ export function WorkspaceAccount({ email, setEmail, error, setError, onSignedIn 
           aria-describedby={creating ? "password-length" : undefined} value={password} onChange={event => setPassword(event.target.value)} /></label>
         {creating && <small id="password-length">At least 8 characters.</small>}
       </div>
-      {creating && <div className="cf-signup-code">
-        {useServerCode
-          ? <label>Server sign-up code<input required type="password" maxLength={200} autoComplete="off" value={serverCode} onChange={event => setServerCode(event.target.value)} /></label>
-          : <label>Invitation link or code<input required autoComplete="off" spellCheck={false} value={invitation} onChange={event => setInvitation(event.target.value)} /></label>}
-        <button type="button" className="text-button" disabled={busy} onClick={() => { setUseServerCode(!useServerCode); setServerCode(""); setError(""); }}>
-          {useServerCode ? "Use a project invitation" : "Use a server sign-up code"}
-        </button>
-      </div>}
       {error && <p className="cf-error" role="alert">{error}</p>}
       <button className="primary" disabled={busy || (creating && !name.trim())}>{creating ? busy ? "Creating account…" : "Create account" : busy ? "Signing in…" : "Sign in"}</button>
     </form>
