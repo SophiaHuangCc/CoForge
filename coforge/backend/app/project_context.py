@@ -292,8 +292,8 @@ def _too_large():
         'the complete record in your assistant. A larger-history summary needs an explicit coverage strategy.')
 
 
-# About 300,000 tokens: a project summary reads far more than a single-chat excerpt.
-PROJECT_BUDGET = 1_200_000
+# A project summary reads the newest events that fit the same limit as a chat excerpt.
+PROJECT_BUDGET = summaries.EXCERPT_BUDGET
 
 
 class _Sources(dict):
