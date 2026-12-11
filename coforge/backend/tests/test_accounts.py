@@ -6,11 +6,12 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from app import accounts, db, main
+from app import accounts, answering, db, main
 from app.main import app
 
 
@@ -18,14 +19,14 @@ from app.main import app
 def server(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', str(tmp_path / 'team.db'))
     monkeypatch.setenv('COFORGE_AUTH', 'accounts')
-    monkeypatch.setenv('COFORGE_SIGNUP_CODE', 'first-account-code')
+    monkeypatch.delenv('COFORGE_SIGNUP_CODE', raising=False)
     accounts._FAILURES.clear()
     with TestClient(app) as client:
         yield client
 
 
 def founder(client):
-    response = client.post('/auth/register', json={'name': 'Weiwei Wu', 'email': 'weiwei@example.com', 'password': 'correct horse', 'signup_code': 'first-account-code'})
+    response = client.post('/auth/register', json={'name': 'Weiwei Wu', 'email': 'weiwei@example.com', 'password': 'correct horse'})
     assert response.status_code == 201, response.text
     return {'Authorization': 'Bearer ' + response.json()['token']}
 
@@ -49,29 +50,59 @@ def test_a_team_server_never_exposes_its_own_chat_logs(server):
     assert server.post(f'/workspaces/{wid}/conversations/attach', headers=auth, json={'source_id': 'x', 'share_with_project': True}).status_code == 404
 
 
-def test_registration_requires_the_code_or_an_invitation(server):
-    body = {'name': 'Stranger', 'email': 's@example.com', 'password': 'long enough password'}
-    assert server.post('/auth/register', json=body).status_code == 403
-    assert server.post('/auth/register', json={**body, 'signup_code': 'wrong'}).status_code == 403
-    assert server.post('/auth/register', json={**body, 'invite_code': 'not-a-real-invite'}).status_code == 403
-    assert server.post('/auth/register', json={**body, 'password': 'short', 'signup_code': 'first-account-code'}).status_code == 422
+def test_registration_creates_account_without_project_access(server, monkeypatch):
+    owner = founder(server)
+    wid = project(server, owner)
+    monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
+    monkeypatch.setenv('COFORGE_BRIEF_MODEL', 'synthetic-model')
+    monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', 'unused-synthetic-key')
+    monkeypatch.setattr(answering, 'structured_request', lambda *_: pytest.fail('An unrelated project reached the model'))
+    assert server.get('/auth/config').json() == {'mode': 'accounts', 'signup_code_required': False}
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password'}
+    registered = server.post('/auth/register', json=body)
+    assert registered.status_code == 201 and registered.json()['workspace_id'] is None
+    auth = {'Authorization': 'Bearer ' + registered.json()['token']}
+    assert server.get('/me', headers=auth).json()['name'] == body['name']
+    assert server.get('/workspaces', headers=auth).json() == []
+    for path in ('members', 'conversations', 'device/chats', 'history/export', 'answering'):
+        assert server.get(f'/workspaces/{wid}/{path}', headers=auth).status_code == 403
+    assert server.post(f'/workspaces/{wid}/agent-pairings', headers=auth).status_code == 403
+    assert server.get(f'/workspaces/{wid}/answering', headers=owner).json()['brief_model'] == 'synthetic-model'
+    assert server.post(f'/workspaces/{wid}/brief', headers=auth).status_code == 403
+    own_project = project(server, auth)
+    settings = server.get(f'/workspaces/{own_project}/answering', headers=auth).json()
+    assert not settings['configured'] and 'brief_model' not in settings
+    server.post(f'/workspaces/{own_project}/conversations/import', headers=auth, json={
+        'title': 'Synthetic chat', 'share_with_project': True,
+        'export_json': '{"messages":[{"role":"user","content":"We chose blue."}]}',
+    }).raise_for_status()
+    decisions = server.post(f'/workspaces/{own_project}/decisions', headers=auth)
+    assert decisions.status_code == 409 and 'Choose an AI model' in decisions.json()['detail']
+    assert server.post('/auth/register', json={**body, 'email': body['email'].upper()}).status_code == 409
 
 
-def test_signup_is_closed_when_no_code_is_configured(server, monkeypatch):
-    monkeypatch.delenv('COFORGE_SIGNUP_CODE')
-    response = server.post('/auth/register', json={'name': 'A', 'email': 'a@example.com', 'password': 'long enough password', 'signup_code': ''})
-    assert response.status_code == 403
+def test_invalid_invite_never_falls_back_to_an_ordinary_signup(server):
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password'}
+    response = server.post('/auth/register', json={**body, 'invite_code': 'wrong-invite', 'signup_code': 'old-config'})
+    assert response.status_code == 403 and 'invitation' in response.json()['detail']
+    assert server.post('/auth/register', json={**body, 'password': 'short'}).status_code == 422
+    with db.connect() as connection:
+        for table in ('users', 'auth_sessions', 'memberships'):
+            assert connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
 
 
 def test_invited_teammate_joins_and_reads_the_project(server):
     owner = founder(server)
     wid = project(server, owner)
+    other = project(server, owner)
     invite = server.post(f'/workspaces/{wid}/invites', headers=owner).json()
     assert invite['link'] == '/?invite=' + invite['code']
     joined = server.post('/auth/register', json={'name': 'Sophia Huang', 'email': 'sophia@example.com', 'password': 'another long one', 'invite_code': invite['code']})
     assert joined.status_code == 201 and joined.json()['workspace_id'] == wid
     teammate = {'Authorization': 'Bearer ' + joined.json()['token']}
     assert server.get('/me', headers=teammate).json()['name'] == 'Sophia Huang'
+    assert [row['id'] for row in server.get('/workspaces', headers=teammate).json()] == [wid]
+    assert server.get(f'/workspaces/{other}/members', headers=teammate).status_code == 403
     assert [m['name'] for m in server.get(f'/workspaces/{wid}/members', headers=teammate).json()] == ['Weiwei Wu', 'Sophia Huang'] or \
            {m['name'] for m in server.get(f'/workspaces/{wid}/members', headers=teammate).json()} == {'Weiwei Wu', 'Sophia Huang'}
     # Single use, owner only.
@@ -87,7 +118,7 @@ def test_existing_account_accepts_an_invitation_and_revocation_blocks_it(server)
     owner = founder(server)
     wid = project(server, owner)
     invite = server.post(f'/workspaces/{wid}/invites', headers=owner).json()
-    other = server.post('/auth/register', json={'name': 'Other', 'email': 'other@example.com', 'password': 'long enough password', 'signup_code': 'first-account-code'}).json()
+    other = server.post('/auth/register', json={'name': 'Other', 'email': 'other@example.com', 'password': 'long enough password'}).json()
     auth = {'Authorization': 'Bearer ' + other['token']}
     assert server.get(f'/workspaces/{wid}/members', headers=auth).status_code == 403
     assert server.post('/invites/accept', headers=auth, json={'code': invite['code']}).json()['id'] == wid
@@ -184,16 +215,14 @@ def test_an_expired_lockout_is_cleared(server):
     assert server.post('/auth/login', json=right).status_code == 200
 
 
-def test_a_non_ascii_signup_code_is_just_a_wrong_code(server):
-    body = {'name': 'Stranger', 'email': 's@example.com', 'password': 'long enough password'}
-    assert server.post('/auth/register', json={**body, 'signup_code': 'caf\u00e9-\u6f22\u5b57'}).status_code == 403
-    assert server.post('/auth/register', json={**body, 'invite_code': 'caf\u00e9-\u6f22\u5b57'}).status_code == 403
-
-
-def test_a_non_ascii_signup_code_can_also_be_the_right_one(server, monkeypatch):
-    monkeypatch.setenv('COFORGE_SIGNUP_CODE', 'caf\u00e9-code')
-    body = {'name': 'Founder', 'email': 'f@example.com', 'password': 'long enough password'}
-    assert server.post('/auth/register', json={**body, 'signup_code': 'caf\u00e9-code'}).status_code == 201
+def test_obsolete_signup_code_is_accepted_and_grants_no_access(server, monkeypatch):
+    monkeypatch.setenv('COFORGE_SIGNUP_CODE', 'unused-legacy-setting')
+    project(server, founder(server))
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password', 'signup_code': '任意'}
+    assert server.post('/auth/register', json={**body, 'invite_code': '无效'}).status_code == 403
+    result = server.post('/auth/register', json=body)
+    assert result.status_code == 201 and result.json()['workspace_id'] is None
+    assert server.get('/workspaces', headers={'Authorization': 'Bearer ' + result.json()['token']}).json() == []
 
 
 def test_a_non_ascii_bearer_token_is_rejected_on_a_team_server(server):
@@ -237,25 +266,35 @@ def test_readiness_requires_the_website_and_an_initialized_database(server, tmp_
     assert server.get('/api/health').status_code == 200
 
 
-def test_guessing_the_sign_up_code_is_throttled(server):
-    guess = {'name': 'Mallory', 'email': 'm@example.com', 'password': 'long enough password'}
-    codes = [server.post('/auth/register', json={**guess, 'signup_code': f'guess-{i}'}).status_code for i in range(8)]
-    assert codes[:5] == [403] * 5 and set(codes[5:]) == {429}
-    # An invitation is its own secret, and does not wait on someone else's guessing.
-    accounts._FAILURES.clear()
-    auth = founder(server)
-    invite = server.post(f'/workspaces/{project(server, auth)}/invites', headers=auth).json()['code']
-    for i in range(5):
-        server.post('/auth/register', json={**guess, 'signup_code': f'guess-{i}'})
-    assert server.post('/auth/register', json={**guess, 'invite_code': invite}).status_code == 201
+def test_busy_password_hashing_recovers_without_a_signup_lockout(server, monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(accounts, '_REGISTER_HASH_SLOTS', slots)
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password'}
+    with slots:
+        busy = server.post('/auth/register', json=body)
+    assert busy.status_code == 429 and busy.headers['Retry-After'] == '1'
+    assert server.post('/auth/register', json=body).status_code == 201
 
 
-def test_a_correct_sign_up_code_clears_earlier_wrong_ones(server):
-    guess = {'name': 'Someone', 'email': 's@example.com', 'password': 'long enough password'}
-    for i in range(3):
-        assert server.post('/auth/register', json={**guess, 'signup_code': 'wrong'}).status_code == 403
-    founder(server)
-    assert accounts.SIGNUP_ATTEMPTS not in accounts._FAILURES
+def test_invitation_revoked_during_password_hashing_cannot_create_or_enroll_account(server, monkeypatch):
+    owner = founder(server)
+    wid = project(server, owner)
+    invite = server.post(f'/workspaces/{wid}/invites', headers=owner).json()
+    real_hash = accounts.hash_password
+
+    def revoke_during_hash(password):
+        with db.connect() as connection:
+            connection.execute("UPDATE invites SET revoked_at='2026-01-01' WHERE id=?", (invite['id'],))
+        return real_hash(password)
+
+    monkeypatch.setattr(accounts, 'hash_password', revoke_during_hash)
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password', 'invite_code': invite['code']}
+    assert server.post('/auth/register', json=body).status_code == 403
+    with db.connect() as connection:
+        assert connection.execute('SELECT count(*) FROM users').fetchone()[0] == 1
+        assert connection.execute('SELECT count(*) FROM auth_sessions').fetchone()[0] == 1
+        assert connection.execute('SELECT count(*) FROM memberships').fetchone()[0] == 1
+        assert connection.execute('SELECT used_by FROM invites WHERE id=?', (invite['id'],)).fetchone()[0] is None
 
 
 def test_revoking_a_used_invitation_says_there_is_nothing_to_revoke(server):
@@ -278,7 +317,7 @@ def test_opening_your_own_used_invitation_again_is_not_an_error_while_you_are_a_
     again = server.post('/invites/accept', json={'code': code}, headers=sophia)
     assert again.status_code == 200 and again.json()['id'] == wid and again.json()['already_member'] is True
     # Nobody else can use it, and being removed is not undone by keeping the link.
-    third = server.post('/auth/register', json={'name': 'Other', 'email': 'other@example.com', 'password': 'correct horse', 'signup_code': 'first-account-code'}).json()
+    third = server.post('/auth/register', json={'name': 'Other', 'email': 'other@example.com', 'password': 'correct horse'}).json()
     assert server.post('/invites/accept', json={'code': code}, headers={'Authorization': 'Bearer ' + third['token']}).status_code == 403
     assert server.delete(f"/workspaces/{wid}/members/{joined['user_id']}", headers=auth).status_code == 200
     assert server.post('/invites/accept', json={'code': code}, headers=sophia).status_code == 403
@@ -289,13 +328,13 @@ def run_serve(tmp_path, **settings):
     (tmp_path / 'scripts').mkdir()
     shutil.copy(Path(__file__).resolve().parents[2] / 'scripts/serve.sh', tmp_path / 'scripts/serve.sh')
     (tmp_path / '.venv/bin').mkdir(parents=True)
-    # Records that it ran, with the code it was given, so a refusal can be shown to come before the server.
-    (tmp_path / '.venv/bin/python').write_text('#!/bin/sh\nprintf "%s" "$COFORGE_SIGNUP_CODE" > "$0.ran"\nexit 0\n')
+    # Records that it ran so a refusal can be shown to come before the server.
+    (tmp_path / '.venv/bin/python').write_text('#!/bin/sh\ntouch "$0.ran"\nexit 0\n')
     (tmp_path / '.venv/bin/python').chmod(0o755)
     (tmp_path / 'frontend/dist').mkdir(parents=True)
     (tmp_path / 'frontend/dist/index.html').write_text('x')
     (tmp_path / 'backend').mkdir()
-    environment = {'PATH': os.environ['PATH'], 'COFORGE_SIGNUP_CODE': 'x', **settings}
+    environment = {'PATH': os.environ['PATH'], **settings}
     return subprocess.run(['bash', str(tmp_path / 'scripts/serve.sh')], env=environment, capture_output=True, text=True, timeout=20)
 
 
@@ -376,40 +415,21 @@ def test_a_malformed_wildcard_stops_uvicorn_instead_of_answering_500(tmp_path):
             server.wait(timeout=5)
 
 
-@pytest.mark.parametrize('code', ['', '   ', '\t\n', 'pick-something-private', '  pick-something-private '])
-def test_serve_refuses_a_blank_or_example_sign_up_code(tmp_path, code):
-    result = run_serve(tmp_path, COFORGE_SIGNUP_CODE=code)
-    assert result.returncode == 1 and 'COFORGE_SIGNUP_CODE' in result.stderr and not server_ran(tmp_path)
+@pytest.mark.parametrize('settings', [{}, {'COFORGE_SIGNUP_CODE': ' '}, {'COFORGE_SIGNUP_CODE': 'pick-something-private'}])
+def test_serve_can_start_without_a_signup_secret(tmp_path, settings):
+    assert run_serve(tmp_path, **settings).returncode == 0 and server_ran(tmp_path)
 
 
-def test_serve_passes_on_the_sign_up_code_without_its_edges(tmp_path):
-    assert run_serve(tmp_path, COFORGE_SIGNUP_CODE='  my private code ').returncode == 0
-    assert (tmp_path / '.venv/bin/python.ran').read_text() == 'my private code'
-
-
-@pytest.mark.parametrize('code', ['   ', 'pick-something-private', ' pick-something-private '])
-def test_a_blank_or_example_sign_up_code_stops_a_team_server(tmp_path, monkeypatch, code):
+def test_direct_start_ignores_legacy_signup_setting_and_demo_mode_has_no_registration(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', str(tmp_path / 'team.db'))
-    monkeypatch.setenv('COFORGE_AUTH', 'accounts')
-    monkeypatch.setenv('COFORGE_SIGNUP_CODE', code)
-    with pytest.raises(RuntimeError, match='COFORGE_SIGNUP_CODE'):
-        with TestClient(app):
-            pass
-    # Demo mode has no sign-up, and a team server with no code at all is invitation only.
+    monkeypatch.setenv('COFORGE_SIGNUP_CODE', ' ')
+    body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password'}
     monkeypatch.setenv('COFORGE_AUTH', 'demo')
-    with TestClient(app):
-        pass
+    with TestClient(app) as client:
+        assert client.post('/auth/register', json=body).status_code == 404
     monkeypatch.setenv('COFORGE_AUTH', 'accounts')
-    monkeypatch.delenv('COFORGE_SIGNUP_CODE')
-    with TestClient(app):
-        pass
-
-
-@pytest.mark.parametrize('typed', ['spaced-code', ' spaced-code '])
-def test_a_sign_up_code_set_with_stray_spaces_still_matches(server, monkeypatch, typed):
-    monkeypatch.setenv('COFORGE_SIGNUP_CODE', ' spaced-code ')
-    body = {'name': 'Founder', 'email': 'f@example.com', 'password': 'long enough password', 'signup_code': typed}
-    assert server.post('/auth/register', json=body).status_code == 201
+    with TestClient(app) as client:
+        assert client.post('/auth/register', json=body).status_code == 201
 
 
 def test_someone_already_in_a_project_does_not_spend_its_invitation(server):

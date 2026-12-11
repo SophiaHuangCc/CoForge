@@ -20,10 +20,10 @@ The summary is a layer on top of the history and never replaces it. Every summar
 bash scripts/setup.sh
 ```
 
-Then start it, with your own private code in place of `pick-something-private`. The server refuses that example as written:
+Start the server from the same directory.
 
 ```bash
-COFORGE_SIGNUP_CODE="pick-something-private" bash scripts/serve.sh
+bash scripts/serve.sh
 ```
 
 That serves the website and API on one address and needs no Node.js once `frontend/dist` is built. It listens on `127.0.0.1:8010` by default: set `COFORGE_PORT` if that port is taken, for example by the demo. It keeps everything in `backend/team.db` unless you set `DATABASE_PATH` to another absolute path, and its first line says which file it is using. Backing up, stopping and restarting are in [the handoff](handoff.md#running-a-team-server), and every setting is in [Environment variables](#environment-variables). For teammates on other computers, also set:
@@ -45,7 +45,7 @@ A team server doesn't serve the API docs or the backlog page: the docs page runs
 
 Anyone who can reach the address can send requests before signing in, so the server limits what that costs: 64 KB per request without a valid credential, 16 MB with one, 64 MB across all requests in flight, 20 seconds to finish sending a body (120 once it passes 64 KB with a valid credential, because that is when the credential is checked), and 256 connections in `serve.sh`. Past those limits it answers 401, 413, 503 or 408, and a connector treats a 503 like being offline and retries.
 
-To start a team, choose **Sign up** on the sign-in page and use the sign-up code from the server administrator. Create a project and use **Project settings** to invite teammates. A new teammate can register directly from their invitation link.
+Open **Sign up** on the sign-in page or visit `/?signup=1`. Enter your name, email and password. Your **Projects** page starts empty. Choose **New Project** and invite teammates from **Project settings**. A teammate who registers from an invitation link joins that project during registration.
 
 **Each person, on their own computer:** the connector needs Python 3.9+ on macOS or Linux and no extra packages. (`coforge.py` below is the path the website's steps show, `~/.coforge/coforge-client/coforge.py`. The connector prints its own full path in what it tells you to run next.)
 
@@ -139,7 +139,6 @@ These are shell variables, set in the shell that starts the process. Nothing loa
 
 | Variable | Read by | Default | What it does |
 |---|---|---|---|
-| `COFORGE_SIGNUP_CODE` | server, `serve.sh` | none | The code for creating an account without an invitation. Stripped when read. A blank value or `pick-something-private` stops `serve.sh` and a direct start. `serve.sh` requires it. Left unset on a direct start, people join by invitation only |
 | `COFORGE_ALLOWED_HOSTS` | server, `serve.sh` | empty | Comma-separated names or IP addresses teammates will use, or `*.name` wildcards. Only with `COFORGE_AUTH=accounts`: `demo` mode ignores it |
 | `COFORGE_HOST` | `serve.sh` | `127.0.0.1` | Where it listens. `0.0.0.0` or `::` needs `COFORGE_ALLOWED_HOSTS` |
 | `COFORGE_PORT` | `serve.sh` | `8010` | The port it listens on |
@@ -217,8 +216,7 @@ These are shell variables, set in the shell that starts the process. Nothing loa
 - A chat whose uploads the server refuses still shows *Syncing live* on the website, because its heartbeats succeed. The connector says so in its own output.
 - A person's browser clock is what decides *Connector offline*, so one more than 45 seconds off misreports it.
 - `serve.sh` limits connections but nothing limits them per address, and a connection that never finishes its headers is not timed out. Someone holding 256 open locks everyone out until they stop. A proxy in front is the real answer, and none is set up.
-- Five wrong sign-up codes in a row refuse sign-up codes for 60 seconds, including the real one. Invitations are not affected. The code also stays valid after the first account.
-- A website invitation link joins without asking and without naming the project first, and the website can't list or revoke links. Someone already in the project who opens an unused link stays where they are and the link stays unused. The API can (`GET /workspaces/{wid}/invites`, `DELETE /invites/{id}`).
+- On the main website, existing users confirm a project invitation with **Join project**. An existing member keeps their membership and the invitation stays unused. Project managers can list or revoke invitations through the API (`GET /workspaces/{wid}/invites`, `DELETE /invites/{id}`).
 - Reloading returns to the same project, but not to the same view or conversation, and Back leaves the app.
 - A message edited at the source overwrites the stored one; there is no per-message version history.
 - Search is plain word matching, on the first six words of a query. Any after that are ignored.
@@ -252,8 +250,6 @@ These are shell variables, set in the shell that starts the process. Nothing loa
 - That refusal is only in `serve.sh`, because only it knows the address it listens on. A direct `uvicorn --host 0.0.0.0` in accounts mode isn't refused.
 - An allowed-hosts entry with a space inside it, such as a space-separated list, isn't refused and gives 400s. IPv6 addresses can't be used there: they are refused as having a port, and the host check could never match one.
 - The banner takes a loopback address plus an allowed host to mean an HTTPS tunnel, so `COFORGE_ALLOWED_HOSTS=127.1` prints `https://127.1`. Uvicorn's own line right after it still prints `http://127.0.0.1:<port>`.
-- Only a blank sign-up code and the README's example are refused. `SET_PRIVATELY` from `.env.example`, or any other weak code, is accepted.
-- On a direct `uvicorn` start with no sign-up code, a fresh database has no way to create the first account. `serve.sh` requires a code, so only a direct start is affected.
 - A credential with `read_context` keeps the legacy `publish_update`, including older credentials that got that scope by default. What it posts can't be seen on the website and no route deletes it, so a member has no way to remove a leak there. Posts stored before the server began redacting them stay as they are. Its `thread_id` and `update_id` aren't redacted, and two posts that differ only in a redacted secret count as the same update.
 - A credential that can read shared history can post free text as a summary's overview. Hiding `publish_update` doesn't change that.
 - The assistant tools ask once per process whether to list the legacy tools, with a 5-second limit. If that check fails, for example because the server was down when the assistant started, that process also lists the legacy tools until it restarts. Hidden tools stay callable by name, and the server is what refuses them, with a 403.

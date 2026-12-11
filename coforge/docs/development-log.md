@@ -104,5 +104,5 @@ The [final project evidence](final-project-evidence.md) records the four demo fe
 
 ## New user sign-up
 
-- The main sign-in page offers registration. An invitation joins a new account to its project in the same request. A server sign-up code creates an account with an empty project list.
-- The release browser test creates both kinds of account in temporary SQLite and checks that unrelated projects stay private.
+- Both sign-up forms now accept a name, email and password. This replaces the earlier server-code requirement. A new account starts with an empty Projects page. Registering from a project invitation grants membership in that project in the same request.
+- The release browser tests cover public registration and invited registration against temporary SQLite and check that unrelated projects stay private.

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from .conversation_sources import redact
 from .db import MAX_INTEGER, check_readable, connect, initialize
 from .auth import accounts_mode, auth_mode, authenticate, check_auth_setting, display_name, user, membership
-from .accounts import check_signup_setting, router as accounts_router
+from .accounts import router as accounts_router
 from .collaboration import router as collaboration_router
 from .conversations import router as conversations_router, watch_conversations
 from .history import router as history_router
@@ -29,7 +29,6 @@ from .sharing_devices import router as sharing_devices_router
 @asynccontextmanager
 async def lifespan(app):
     check_auth_setting()
-    check_signup_setting()
     initialize()
     # A team server never reads its own host's logs, even from a database first used in demo mode.
     if accounts_mode():

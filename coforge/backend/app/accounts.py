@@ -1,11 +1,6 @@
-"""Team sign-in: accounts, sessions and project invitations.
-
-Active only in accounts mode. The first account needs COFORGE_SIGNUP_CODE, set by
-whoever runs the server; everyone after that joins through a project invitation.
-"""
+"""Account registration, sign-in and optional invitations to private projects."""
 import hashlib
 import hmac
-import os
 import secrets
 import threading
 import time
@@ -25,8 +20,9 @@ LOCKOUT_SECONDS = 60
 MAX_TRACKED_ATTEMPTS = 50_000
 _FAILURES = {}
 _FAILURES_LOCK = threading.Lock()
-SIGNUP_ATTEMPTS = '\0sign-up code'  # One count for the whole server: the code is one shared secret.
-SIGNUP_PLACEHOLDER = 'pick-something-private'  # The README's example, which anyone can read.
+# Each scrypt call uses about 16 MiB. Bound signup work without limiting how
+# many people behind one address can register. Brief bursts can wait their turn.
+_REGISTER_HASH_SLOTS = threading.BoundedSemaphore(2)
 
 
 class Input(BaseModel):
@@ -38,6 +34,7 @@ class RegisterInput(Input):
     email: str = Field(min_length=3, max_length=200, pattern=r'^[^@\s]+@[^@\s]+$')
     password: str = Field(min_length=8, max_length=200, repr=False)
     invite_code: str | None = Field(default=None, max_length=200, repr=False)
+    # Older clients send this field. It grants no privileges.
     signup_code: str | None = Field(default=None, max_length=200, repr=False)
 
 
@@ -89,21 +86,6 @@ def require_accounts():
         raise HTTPException(404, 'Account sign-in is not enabled on this server.')
 
 
-def signup_code():
-    # Stripped because what people type is, and a code with a stray space could never match.
-    return os.getenv('COFORGE_SIGNUP_CODE', '').strip()
-
-
-def check_signup_setting():
-    # Left unset is fine: then people join only by invitation. serve.sh also requires one.
-    if not accounts_mode() or os.getenv('COFORGE_SIGNUP_CODE') is None:
-        return
-    if not signup_code():
-        raise RuntimeError('COFORGE_SIGNUP_CODE is blank, so nobody could create the first account. Set it to a private code. Nothing was started.')
-    if signup_code() == SIGNUP_PLACEHOLDER:
-        raise RuntimeError(f'COFORGE_SIGNUP_CODE is still the README\'s example, "{SIGNUP_PLACEHOLDER}". Choose your own private code. Nothing was started.')
-
-
 def start_session(db, user_id):
     token = 'cf_session_' + secrets.token_urlsafe(32)
     expires = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
@@ -125,27 +107,34 @@ def redeem_invite(db, invite, user_id):
 
 @router.get('/auth/config')
 def config():
-    return {'mode': auth_mode(), 'signup_code_required': accounts_mode()}
+    return {'mode': auth_mode(), 'signup_code_required': False}
+
+
+def check_registration(db, data):
+    invite = open_invite(db, data.invite_code) if data.invite_code is not None else None
+    if db.execute('SELECT 1 FROM users WHERE email=?', (data.email,)).fetchone():
+        raise HTTPException(409, 'An account with this email already exists. Sign in instead.')
+    return invite
 
 
 @router.post('/auth/register', status_code=201)
 def register(data: RegisterInput):
     require_accounts()
-    expected = signup_code()
-    if data.signup_code and not data.invite_code:
-        reserve_attempt(SIGNUP_ATTEMPTS)
+    with connect() as db:
+        check_registration(db, data)
+    if not _REGISTER_HASH_SLOTS.acquire(timeout=0.5):
+        raise HTTPException(429, 'Sign-up is busy. Try again in a moment.', headers={'Retry-After': '1'})
+    try:
+        password_hash = hash_password(data.password)
+    finally:
+        _REGISTER_HASH_SLOTS.release()
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
-        invite = open_invite(db, data.invite_code) if data.invite_code else None
-        if not invite and not (expected and data.signup_code and secrets.compare_digest(data.signup_code.encode(), expected.encode())):
-            raise HTTPException(403, 'Joining this server needs a project invitation or its sign-up code.')
-        if not invite:
-            with _FAILURES_LOCK:
-                _FAILURES.pop(SIGNUP_ATTEMPTS, None)
-        if db.execute('SELECT 1 FROM users WHERE email=?', (data.email,)).fetchone():
-            raise HTTPException(409, 'An account with this email already exists. Sign in instead.')
+        # Another signup or invitation revocation can finish during hashing.
+        # Creating the account, joining the invited project and issuing the session commit together.
+        invite = check_registration(db, data)
         user_id = 'u_' + uuid.uuid4().hex[:12]
-        db.execute('INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)', (user_id, data.name, data.email, hash_password(data.password)))
+        db.execute('INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)', (user_id, data.name, data.email, password_hash))
         if invite:
             redeem_invite(db, invite, user_id)
         return {'user_id': user_id, 'name': data.name, 'token': start_session(db, user_id),

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run CoForge as a team server: real accounts, one address, no Node.js at runtime.
 #
-#   COFORGE_SIGNUP_CODE=<private code> bash scripts/serve.sh
+#   bash scripts/serve.sh
 #
 # Optional:
 #   COFORGE_HOST=0.0.0.0            Listen beyond this computer (only on a network you trust,
@@ -26,16 +26,6 @@ refuse_host() {
   exit 1
 }
 
-# What people type is stripped too, so a code with a stray space could never match.
-COFORGE_SIGNUP_CODE="$(trim "${COFORGE_SIGNUP_CODE:-}")"
-if [ -z "$COFORGE_SIGNUP_CODE" ]; then
-  echo 'Set COFORGE_SIGNUP_CODE to a private code. The first account needs it; teammates join by invitation.' >&2
-  exit 1
-fi
-if [ "$COFORGE_SIGNUP_CODE" = 'pick-something-private' ]; then
-  echo 'COFORGE_SIGNUP_CODE is still the example from the README, which anyone can read. Choose your own private code.' >&2
-  exit 1
-fi
 # These only fail later, when a teammate connects, with an error that names no cause. Same checks as host_problem in main.py.
 ADDRESS=''  # The first allowed host that can be opened. A wildcard names many.
 WILDCARD=''
@@ -66,7 +56,6 @@ if [ ! -f "$ROOT/frontend/dist/index.html" ]; then
   exit 1
 fi
 export COFORGE_AUTH=accounts
-export COFORGE_SIGNUP_CODE
 export COFORGE_ALLOWED_HOSTS="${COFORGE_ALLOWED_HOSTS:-}"
 export DATABASE_PATH="${DATABASE_PATH:-$ROOT/backend/team.db}"
 cd "$ROOT/backend"

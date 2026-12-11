@@ -234,7 +234,6 @@ def main():
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.environ['COFORGE_AUTH'] = 'accounts'
         os.environ['DATABASE_PATH'] = str(directory / 'workspace.db')
-        os.environ.pop('COFORGE_SIGNUP_CODE', None)  # Only the two provisioned accounts.
         os.environ.pop('COFORGE_ALLOWED_HOSTS', None)
         sys.path.insert(0, str(ROOT))
         sys.path.insert(0, str(ROOT / 'backend'))

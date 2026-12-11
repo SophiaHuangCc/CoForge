@@ -16,7 +16,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import secrets
 import shlex
 import shutil
 import signal
@@ -278,13 +277,12 @@ def cmd_up(_args):
     state.pop('watch_pids', None)
     state['started'] = {}
     fresh = not state.get('workspace_id')
-    code = state.get('signup_code') or secrets.token_urlsafe(12)
-    environment = {**os.environ, 'COFORGE_AUTH': 'accounts', 'COFORGE_SIGNUP_CODE': code, 'DATABASE_PATH': str(DEMO / 'demo.db'), 'COFORGE_ALLOWED_HOSTS': os.getenv('COFORGE_ALLOWED_HOSTS', '')}
+    environment = {**os.environ, 'COFORGE_AUTH': 'accounts', 'DATABASE_PATH': str(DEMO / 'demo.db'), 'COFORGE_ALLOWED_HOSTS': os.getenv('COFORGE_ALLOWED_HOSTS', '')}
     log = open(DEMO / 'server.log', 'a')
     server = subprocess.Popen([str(PYTHON), '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', str(port), '--no-access-log'],
                               cwd=ROOT / 'backend', env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     # Saved at once, so `down` can stop it even if something below fails.
-    state.update(server_pid=remember(state, server.pid), signup_code=code, port=port)
+    state.update(server_pid=remember(state, server.pid), port=port)
     save_state(state)
     for _ in range(100):
         try:
@@ -298,7 +296,7 @@ def cmd_up(_args):
         write_jsonl(CODEX_LOG, codex_session())
         (WEIWEI / '.codex/session_index.jsonl').write_text(json.dumps({'id': CODEX_ID, 'thread_name': CODEX_TITLE, 'updated_at': stamp(0)}) + '\n')
         write_jsonl(CLAUDE_LOG, claude_session())
-        weiwei = http('POST', '/auth/register', {'name': 'Weiwei Wu', 'email': 'weiwei@demo.coforge', 'password': PASSWORD, 'signup_code': code})
+        weiwei = http('POST', '/auth/register', {'name': 'Weiwei Wu', 'email': 'weiwei@demo.coforge', 'password': PASSWORD})
         workspace = http('POST', '/workspaces', {'name': 'CoForge · synthetic demo', 'description': 'Synthetic demo content. No real teammate activity.'}, weiwei['token'])
         invite = http('POST', f"/workspaces/{workspace['id']}/invites", None, weiwei['token'])
         sophia = http('POST', '/auth/register', {'name': 'Sophia Huang', 'email': 'sophia@demo.coforge', 'password': PASSWORD, 'invite_code': invite['code']})

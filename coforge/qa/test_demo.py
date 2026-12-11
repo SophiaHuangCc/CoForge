@@ -35,7 +35,6 @@ def model_reply(runtime, instructions, prompt, schema, name):
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     monkeypatch.setenv("COFORGE_AUTH", "accounts")
-    monkeypatch.setenv("COFORGE_SIGNUP_CODE", "synthetic-browser-test")
     monkeypatch.delenv("COFORGE_ALLOWED_HOSTS", raising=False)
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "team.db"))
     from app.main import app

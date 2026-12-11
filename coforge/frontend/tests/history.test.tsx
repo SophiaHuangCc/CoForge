@@ -281,6 +281,26 @@ it("signs in with an account, with no demo identities on a team server", async (
   await screen.findByRole("heading", { name: "Sign in to your team." });
   expect(sessionStorage.getItem("context-token")).toBeNull();
 });
+it.each(["/?advanced=1", "/?advanced=1&signup=1"])("uses only the three public registration fields from %s", async url => {
+  window.history.replaceState(null, "", url);
+  const u = userEvent.setup();
+  render(<App />);
+  if (!url.includes("signup=1")) await u.click(await screen.findByRole("button", { name: "Sign up", exact: true }));
+  await screen.findByRole("heading", { name: "Sign up" });
+  await u.type(screen.getByLabelText("Your name"), "New Member");
+  await u.type(screen.getByLabelText("Email"), "new@example.test");
+  await u.type(screen.getByLabelText("Password"), "long-enough-password");
+  const submit = screen.getByRole("button", { name: "Create account" });
+  expect(submit.closest("form")!.querySelectorAll("input")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: /invitation|sign-up code/i })).toBeNull();
+  await u.click(submit);
+  await waitFor(() => expect(captured.filter(call => call.path === "/auth/register")).toHaveLength(1));
+  expect(captured.find(call => call.path === "/auth/register")!.data).toEqual({
+    name: "New Member", email: "new@example.test", password: "long-enough-password",
+  });
+  await waitFor(() => expect(new URLSearchParams(window.location.search).has("signup")).toBe(false));
+  expect(new URLSearchParams(window.location.search).get("advanced")).toBe("1");
+});
 it("opens an invitation link as a join form that needs no sign-up code", async () => {
   window.history.replaceState(null, "", "/?invite=abc123");
   const u = userEvent.setup();

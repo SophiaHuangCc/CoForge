@@ -77,16 +77,20 @@ export function AccountScreen({
   invite: string;
   error: string;
   setError: (message: string) => void;
-  onSignedIn: (person: Person, redeemedInvitation: boolean) => void;
+  onSignedIn: (person: Person, created: boolean, workspaceId?: string | null) => void;
 }) {
-  const [mode, setMode] = useState<"signin" | "create">(invite ? "create" : "signin");
+  const [mode, setMode] = useState<"signin" | "create">(() =>
+    invite || new URLSearchParams(window.location.search).get("signup") === "1" ? "create" : "signin",
+  );
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -96,17 +100,18 @@ export function AccountScreen({
           : await api<Session>(
               "/auth/register",
               json("POST", {
-                name,
-                email,
+                name: name.trim(),
+                email: email.trim(),
                 password,
-                ...(invite ? { invite_code: invite } : { signup_code: code }),
+                ...(invite ? { invite_code: invite } : {}),
               }),
             );
       sessionStorage.setItem("context-token", data.token);
-      onSignedIn({ id: data.user_id, name: data.name }, mode === "create" && !!invite);
+      onSignedIn({ id: data.user_id, name: data.name }, mode === "create", data.workspace_id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -120,7 +125,7 @@ export function AccountScreen({
           Co<span>Forge</span>
         </div>
         <div className="eyebrow">YOUR CONVERSATIONS, SHARED UNDERSTANDING</div>
-        <h1>{invite ? "You're invited to a project." : "Sign in to your team."}</h1>
+        <h1>{invite ? "You're invited to a project." : mode === "create" ? "Sign up" : "Sign in to your team."}</h1>
         <p>
           Read what your teammates' Codex and Claude Code chats already worked out: a summary first, and
           the full history when you need it.
@@ -147,13 +152,6 @@ export function AccountScreen({
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          {mode === "create" && !invite && (
-            <label>
-              Server sign-up code
-              <input required type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-              <small>Whoever runs this server has it. Teammates join with an invitation instead.</small>
-            </label>
-          )}
           {error && (
             <p role="alert" className="error-text">
               {error}
@@ -166,12 +164,13 @@ export function AccountScreen({
         </form>
         <button
           className="text-button"
+          disabled={busy}
           onClick={() => {
             setMode(mode === "signin" ? "create" : "signin");
             setError("");
           }}
         >
-          {mode === "signin" ? "Need an account?" : "Already have an account? Sign in"}
+          {mode === "signin" ? "Sign up" : "Already have an account? Sign in"}
         </button>
       </div>
     </div>
