@@ -57,6 +57,10 @@ body:has(.cf-workspace), body:has(.cf-login) { background: #fafafa; }
 .cf-login form, .cf-model-form { display: grid; gap: 20px; }
 .cf-login label, .cf-model-form label { display: grid; gap: 8px; font-size: 14px; color: #494949; }
 .cf-login .primary { width: 100%; margin-top: 4px; justify-content: center; }
+.cf-login .cf-account-switch { width: 100%; margin-top: 10px; justify-content: center; background: #fff; color: #292929; border: 1px solid #ccc; }
+.cf-login .cf-account-switch:hover { background: #f5f5f5; }
+.cf-login .cf-signup-code .text-button { padding: 4px 0; color: #444; text-decoration: underline; text-underline-offset: 3px; }
+.cf-password-field small { display: block; margin-top: 6px; font-size: 12px; color: #666; }
 .cf-topbar { display: flex; align-items: center; gap: 24px; justify-content: space-between; min-height: 80px; border-bottom: 1px solid #e8e8e8; padding: 18px max(24px, calc((100% - 1080px)/2)); background: #fff; }
 .cf-account { display: flex; align-items: center; gap: 16px; margin-left: auto; font-size: 14px; }
 .cf-workspace .cf-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; min-width: 40px; padding: 0; border: 1px solid #e4e4e4; background: #fff; color: #555; }

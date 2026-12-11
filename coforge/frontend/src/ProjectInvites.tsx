@@ -80,7 +80,7 @@ function InviteDialog({ wid, onClose }: { wid: string; onClose: () => void }) {
   </Dialog>;
 }
 
-function invitationCode(value: string) {
+export function invitationCode(value: string) {
   const text = value.trim();
   if (/^[A-Za-z0-9_-]{8,200}$/.test(text)) return text;
   let url: URL;

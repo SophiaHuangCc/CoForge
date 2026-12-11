@@ -362,6 +362,103 @@ describe("simple two-account workspace", () => {
     expect(progressCalls()).toHaveLength(0);
   });
 
+  it("offers sign-up on the regular sign-in page and starts server-code accounts with an empty project directory", async () => {
+    const user = userEvent.setup();
+    projects = [];
+    intercept = (path, method) => path === "/auth/register" && method === "POST"
+      ? reply({ user_id: "sophia", token: "test-token-sophia", name: "New member", workspace_id: null }, 201) : undefined;
+    window.history.replaceState(null, "", "/#project/team-workspace");
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Sign in" });
+    await user.click(screen.getByRole("button", { name: "Sign up", exact: true }));
+    await screen.findByRole("heading", { name: "Sign up" });
+    await user.type(screen.getByLabelText("Name"), "New member");
+    await user.type(screen.getByLabelText("Email"), "new@example.test");
+    await user.type(screen.getByLabelText("Password"), "local-synthetic-password");
+    await user.click(screen.getByRole("button", { name: "Use a server sign-up code" }));
+    await user.type(screen.getByLabelText("Server sign-up code"), "synthetic-code");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText(/No projects yet/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Project" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: project.name })).toBeNull();
+    expect(window.location.hash).toBe("");
+    expect(mutations("/auth/register")).toMatchObject([{ authorization: null, body: {
+      name: "New member", email: "new@example.test", password: "local-synthetic-password", signup_code: "synthetic-code",
+    } }]);
+    expect(mutations("/auth/register")[0].body).not.toHaveProperty("invite_code");
+    expect(mutations("/invites/accept")).toHaveLength(0);
+    expect(calls.find(call => call.path === "/workspaces")?.authorization).toBe("Bearer test-token-sophia");
+  });
+
+  it("opens a direct signup link and clears its signup marker when the visitor chooses to sign in", async () => {
+    window.history.replaceState(null, "", "/?signup=1");
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Sign up" });
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    await signIn(user, "weiwei");
+    expect(new URLSearchParams(window.location.search).has("signup")).toBe(false);
+    expect(mutations("/auth/register")).toHaveLength(0);
+  });
+
+  it("registers with an invitation once, opens its project, and removes the invitation from the address", async () => {
+    const user = userEvent.setup();
+    const code = "synthetic-project-invitation";
+    projects = [anotherProject];
+    intercept = path => path === "/auth/register" ? reply({
+      user_id: "sophia", name: "Invited member", token: "test-token-sophia", workspace_id: anotherProject.id,
+    }, 201) : undefined;
+    window.history.replaceState(null, "", `/?signup=1&invite=${code}#project/${project.id}`);
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Sign up" });
+    expect((screen.getByLabelText("Invitation link or code") as HTMLInputElement).value).toBe(code);
+    await user.type(screen.getByLabelText("Name"), "Invited member");
+    await user.type(screen.getByLabelText("Email"), "guest@example.test");
+    await user.type(screen.getByLabelText("Password"), "local-synthetic-password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await screen.findByRole("heading", { name: anotherProject.name });
+    expect(mutations("/auth/register")).toMatchObject([{ body: { invite_code: code } }]);
+    expect(mutations("/auth/register")[0].body).not.toHaveProperty("signup_code");
+    expect(mutations("/invites/accept")).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Join project" })).toBeNull();
+    expect(new URLSearchParams(window.location.search).has("invite")).toBe(false);
+    expect(new URLSearchParams(window.location.search).has("signup")).toBe(false);
+    expect(window.location.hash).toBe(`#project/${anotherProject.id}`);
+  });
+
+  it("keeps a rejected registration editable and lets existing users sign in and accept their invitation once", async () => {
+    const user = userEvent.setup();
+    const code = "synthetic-existing-invitation";
+    intercept = path => {
+      if (path === "/auth/register") return reply({ detail: "An account with this email already exists. Sign in instead." }, 409);
+      if (path === "/invites/accept") return reply(project);
+    };
+    window.history.replaceState(null, "", "/?signup=1");
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Sign up" });
+    await user.type(screen.getByLabelText("Invitation link or code"), code);
+    await user.type(screen.getByLabelText("Name"), "Existing member");
+    await user.type(screen.getByLabelText("Email"), "sophia@coforge.local");
+    await user.type(screen.getByLabelText("Password"), "synthetic-password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already exists");
+    expect((screen.getByLabelText("Invitation link or code") as HTMLInputElement).value).toBe(code);
+    expect(sessionStorage.getItem("context-token")).toBeNull();
+    expect(mutations("/invites/accept")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    await signIn(user, "sophia");
+    const dialog = within(await screen.findByRole("dialog", { name: "Join project" }));
+    expect((dialog.getByLabelText("Invitation link or code") as HTMLInputElement).value).toBe(code);
+    expect(mutations("/invites/accept")).toEqual([]);
+    await user.click(dialog.getByRole("button", { name: "Join project" }));
+    await screen.findByRole("heading", { name: project.name });
+    expect(mutations("/invites/accept")).toMatchObject([{ body: { code }, authorization: "Bearer test-token-sophia" }]);
+    expect(mutations("/auth/register")).toHaveLength(1);
+    expect(mutations("/auth/login")).toHaveLength(1);
+  });
+
   it("restores the current tab's authenticated account through me without logging in again", async () => {
     const user = await openProjects("sophia");
     expect(calls[0]).toMatchObject({ path: "/me", authorization: "Bearer test-token-sophia" });

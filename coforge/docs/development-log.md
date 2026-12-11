@@ -101,3 +101,8 @@ The [final project evidence](final-project-evidence.md) records the four demo fe
 
 - Each shared chat has an unlink icon under Download. Confirmation names the chat and project. Removing a chat immediately excludes it from shared history, exports and AI inputs. The computer keeps syncing the other selected chats.
 - A three-chat browser rehearsal on one paired device verified cancellation, removal of two chats, continued updates for the third, and reconnection from the picker.
+
+## New user sign-up
+
+- The main sign-in page offers registration. An invitation joins a new account to its project in the same request. A server sign-up code creates an account with an empty project list.
+- The release browser test creates both kinds of account in temporary SQLite and checks that unrelated projects stay private.
