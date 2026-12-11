@@ -326,7 +326,9 @@ def _verified_citations(db, citations, available, details):
     verified = []
     for evidence in citations:
         source = available.get(evidence.source_id)
-        if not source or not evidence.quote.strip() or evidence.quote not in source['content']:
+        # Models often flatten line breaks when quoting; spacing is not evidence.
+        if (not source or not evidence.quote.strip()
+                or ' '.join(evidence.quote.split()) not in ' '.join(source['content'].split())):
             continue
         live = db.execute('SELECT content_hash,active FROM conversation_messages WHERE id=? AND conversation_id=?',
                           (source['id'], source['conversation_id'])).fetchone()
@@ -364,7 +366,8 @@ def _verified_report(db, result, available, details):
     if isinstance(result, Brief):
         text = ' '.join(redact(result.text).split())
         citations = _verified_citations(db, result.citations, available, details)
-        if not text or len(text) > BRIEF_LIMIT or len(citations) != len(result.citations):
+        # Keep the sources that match and drop the rest; a summary with none is refused.
+        if not text or len(text) > BRIEF_LIMIT or not citations:
             raise HTTPException(502, 'The model did not return a short summary with verifiable sources. Please retry.')
         return {'text': text, 'citations': citations}, 0
 
