@@ -58,4 +58,4 @@ This launcher is local only: it binds to 127.0.0.1 and its connector bridge chec
 - `--no-build`: reuse an already built frontend. `--port 8021`: choose another free local port.
 - Ctrl-C stops this foreground server and watcher. Stored accounts and history remain.
 
-The new workspace is the default page. `?advanced=1` opens the existing administration interface. The old `?expo=1` link now opens the normal login page.
+The workspace is the default page. `?advanced=1` opens the earlier administration interface.

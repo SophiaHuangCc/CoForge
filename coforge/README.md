@@ -79,4 +79,4 @@ After `bash scripts/setup.sh`, install the QA tools with `.venv/bin/python -m pi
 - `backend/app/conversations.py`: event storage, local attachment, reading, Ask CoForge.
 - `backend/app/collaboration.py`, `worker.py`: legacy publishing, kept for compatibility.
 
-Runtime databases, credentials, dependencies, real transcripts, outboxes and `.demo/` stay out of Git. See [partner handoff](docs/handoff.md).
+Runtime databases, credentials, dependencies, real transcripts, outboxes and `.demo/` stay out of Git.
