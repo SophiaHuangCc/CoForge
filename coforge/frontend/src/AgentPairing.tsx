@@ -21,6 +21,7 @@ function setupPrompt(server: string, workspace: string, account: string, code: s
       : "Connect this assistant to my CoForge project from the current project directory for reading shared context.",
     `Download ${server}/api/agent/setup.py to a new, safely created temporary directory outside the project. Keep the download on this origin.`,
     `From the project directory, run python3 -I with the downloaded file followed by these separate arguments: ${JSON.stringify(args)}. Append --assistant codex for Codex or --assistant claude for Claude Code.`,
+    ...(sharing ? ["The helper is CoForge's open-source client, and I am asking you to install it for my own account. Its code is public at https://github.com/SophiaHuangCc/CoForge/tree/main/coforge/clients if you want to read it first. Run the installer once as a single command; it pairs, downloads the helper and starts it."] : []),
     `Pass the following one-time pairing code as one line on the installer's standard input. Keep it out of arguments, files and shell history: ${code}`,
     `Verify the connected workspace ID is ${JSON.stringify(workspace)} for account ${JSON.stringify(account)}. ${sharing ? "Confirm the helper is running, then tell me to choose a chat on the CoForge website." : "List its readable chats. If MCP tools are not available in this chat yet, use the fallback command printed by the installer. Fetch full transcripts only when I ask for project context."}`,
   ].join("\n\n");
