@@ -160,12 +160,13 @@ def forget(wid):
 
 
 def project_brief_model(request, wid):
-    """Find the project-scoped credential used only by brief and decision reports."""
+    """Find the server credential used only by brief and decision reports.
+
+    A hosted server shares one key with every project, so a summary is one click.
+    """
     local_models = getattr(request.app.state, 'project_brief_models', None)
     if local_models is not None:
         return local_models.get(wid)
-    if wid != os.getenv('COFORGE_BRIEF_WORKSPACE_ID'):
-        return None
     model = os.getenv('COFORGE_BRIEF_MODEL', '').strip()
     key = os.getenv('COFORGE_BRIEF_OPENROUTER_KEY', '').strip()
     return Runtime('openrouter', model, key) if model and key else None

@@ -53,10 +53,9 @@ def test_a_team_server_never_exposes_its_own_chat_logs(server):
 def test_registration_creates_account_without_project_access(server, monkeypatch):
     owner = founder(server)
     wid = project(server, owner)
-    monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
     monkeypatch.setenv('COFORGE_BRIEF_MODEL', 'synthetic-model')
     monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', 'unused-synthetic-key')
-    monkeypatch.setattr(answering, 'structured_request', lambda *_: pytest.fail('An unrelated project reached the model'))
+    monkeypatch.setattr(answering, 'structured_request', lambda *_, **__: pytest.fail('A request without project access reached the model'))
     assert server.get('/auth/config').json() == {'mode': 'accounts', 'signup_code_required': False}
     body = {'name': 'New person', 'email': 'new@example.test', 'password': 'long enough password'}
     registered = server.post('/auth/register', json=body)
@@ -71,13 +70,7 @@ def test_registration_creates_account_without_project_access(server, monkeypatch
     assert server.post(f'/workspaces/{wid}/brief', headers=auth).status_code == 403
     own_project = project(server, auth)
     settings = server.get(f'/workspaces/{own_project}/answering', headers=auth).json()
-    assert not settings['configured'] and 'brief_model' not in settings
-    server.post(f'/workspaces/{own_project}/conversations/import', headers=auth, json={
-        'title': 'Synthetic chat', 'share_with_project': True,
-        'export_json': '{"messages":[{"role":"user","content":"We chose blue."}]}',
-    }).raise_for_status()
-    decisions = server.post(f'/workspaces/{own_project}/decisions', headers=auth)
-    assert decisions.status_code == 409 and 'Choose an AI model' in decisions.json()['detail']
+    assert not settings['configured'] and settings['brief_model'] == 'synthetic-model'
     assert server.post('/auth/register', json={**body, 'email': body['email'].upper()}).status_code == 409
 
 

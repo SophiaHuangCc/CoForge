@@ -88,7 +88,7 @@ def test_activity_migration_recovers_only_known_first_shares(client):
 
 
 @pytest.mark.parametrize('source', ['local', 'hosted'])
-def test_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkeypatch, source):
+def test_summary_model_serves_only_summaries_and_decisions(client, monkeypatch, source):
     wid = team(client)
     other = workspace(client)
     make_chat(client, wid, 'Demo chat', [event('The team shared a chat.')])
@@ -96,7 +96,6 @@ def test_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkey
     if source == 'local':
         monkeypatch.setattr(client.app.state, 'project_brief_models', {wid: runtime}, raising=False)
     else:
-        monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
         monkeypatch.setenv('COFORGE_BRIEF_MODEL', runtime.model)
         monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', runtime.key)
     calls = []
@@ -115,9 +114,12 @@ def test_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkey
     status = client.get(f'/workspaces/{wid}/answering', headers=PEER)
     assert status.json()['brief_model'] == runtime.model
     assert status.json()['configured'] is False and runtime.key not in status.text
-    assert 'brief_model' not in client.get(f'/workspaces/{other}/answering').json()
-    assert client.post(f'/workspaces/{other}/brief').status_code == 409
-    assert client.post(f'/workspaces/{other}/decisions').status_code == 409
+    if source == 'local':  # The local launcher binds a model to one project.
+        assert 'brief_model' not in client.get(f'/workspaces/{other}/answering').json()
+        assert client.post(f'/workspaces/{other}/brief').status_code == 409
+        assert client.post(f'/workspaces/{other}/decisions').status_code == 409
+    else:  # A hosted server offers its key to every project.
+        assert client.get(f'/workspaces/{other}/answering').json()['brief_model'] == runtime.model
     assert client.post(f'/workspaces/{wid}/progress').status_code == 409
     result = client.post(f'/workspaces/{wid}/brief', headers=PEER)
     assert result.status_code == 200 and result.json()['model'] == runtime.model
@@ -131,7 +133,6 @@ def test_summary_model_is_scoped_to_one_project_and_its_summaries(client, monkey
 
 def test_saved_settings_take_precedence_over_hosted_summary_key(client, monkeypatch):
     wid = workspace(client)
-    monkeypatch.setenv('COFORGE_BRIEF_WORKSPACE_ID', wid)
     monkeypatch.setenv('COFORGE_BRIEF_MODEL', 'example/brief')
     monkeypatch.setenv('COFORGE_BRIEF_OPENROUTER_KEY', 'synthetic-brief-key')
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
