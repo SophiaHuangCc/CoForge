@@ -2,6 +2,10 @@
 
 A shared project space for teammates who each work with their own AI coding assistant. Pick a Codex or Claude Code chat on your computer and share it with your project. Teammates read a summary first and the full history when they need it, on the website or from their own assistant, and new messages keep arriving as you work. Nobody reaches into anyone else's computer.
 
+## Create an account
+
+Choose **Sign up** on the sign-in page. A project invitation opens registration and joins you to that project. If the server administrator gave you a sign-up code, you can use it to create an account and start your own project.
+
 ## Share from your computer
 
 1. Open your project on CoForge and choose **Connect this computer**. Paste the setup prompt into Codex or Claude Code in the folder you want to share from. Approve the install if your assistant asks.

@@ -5,6 +5,7 @@ import { useConnectionReads } from "./connection";
 import { ProjectActivity } from "./ProjectActivity";
 import { Dialog } from "./components";
 import { AgentPairing } from "./AgentPairing";
+import { WorkspaceAccount, type AccountSession } from "./WorkspaceAccount";
 import { InviteTeammate, JoinProject } from "./ProjectInvites";
 import { ProjectSettings } from "./ProjectSettings";
 import { AutoSync, CollaboratorChats, RemoveChatButton, supportsAutoSync } from "./CollaboratorChats";
@@ -76,10 +77,9 @@ function ProjectDevices({ project, me, canManage, onBack, onReadOnly }: {
 export default function Workspace() {
   const requestedAccount = new URLSearchParams(window.location.search).get("account");
   const [email, setEmail] = useState(requestedAccount === "sophia" ? "sophia@coforge.local" : requestedAccount === "weiwei" ? "weiwei@coforge.local" : "");
-  const [password, setPassword] = useState("");
   const [me, setMe] = useState<Person | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [loginInvitation, setLoginInvitation] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const { read, reconnecting } = useConnectionReads();
@@ -108,15 +108,19 @@ export default function Workspace() {
     })();
     return () => controller.abort();
   }, [attempt, requestedAccount, read]);
-  async function login(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    try {
-      const result = await api<{ user_id: string; name: string; token: string }>("/auth/login", json("POST", { email: email.trim(), password }));
-      sessionStorage.setItem("context-token", result.token);
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-      setPassword(""); setMe({ id: result.user_id, name: result.name });
-    } catch (err) { setError(message(err)); }
-    finally { setBusy(false); }
+  function signedIn(result: AccountSession, created: boolean, invitation: string) {
+    sessionStorage.setItem("context-token", result.token);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("signup");
+    if (created) {
+      // Registration consumes the project invitation on the server in the same transaction.
+      url.searchParams.delete("invite");
+      if (requestedAccount && requestedAccount !== result.user_id) url.searchParams.delete("account");
+    }
+    url.hash = created && result.workspace_id ? `project/${result.workspace_id}` : "";
+    window.history.replaceState(null, "", url);
+    setLoginInvitation(created ? "" : invitation);
+    setMe({ id: result.user_id, name: result.name });
   }
   async function logout() {
     if (signingOut.current) return;
@@ -124,34 +128,25 @@ export default function Workspace() {
     const token = sessionStorage.getItem("context-token");
     try { await api("/auth/logout", { method: "POST" }); }
     finally {
-      if (sessionStorage.getItem("context-token") === token) { sessionStorage.removeItem("context-token"); setMe(null); setPassword(""); }
+      if (sessionStorage.getItem("context-token") === token) { sessionStorage.removeItem("context-token"); setMe(null); setLoginInvitation(""); }
       signingOut.current = false;
     }
   }
   if (loading) return <div className="cf-login">{error
     ? <div className="alert" role="alert">{error}<button onClick={() => setAttempt(n => n + 1)}>Retry</button></div>
     : <p role="status">{reconnecting ? "Reconnecting to CoForge…" : "Opening CoForge…"}</p>}</div>;
-  if (!me) return <div className="cf-login"><div className="cf-login-card">
-    <div className="cf-brand"><Layers size={25} aria-hidden="true" /><span>CoForge</span></div>
-    <h1>Sign in</h1>
-    <form onSubmit={event => void login(event)}>
-      <label>Email<input required type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} /></label>
-      <label>Password<input required type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
-      {error && <p className="cf-error" role="alert">{error}</p>}
-      <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-    </form>
-  </div></div>;
-  return <ProjectWorkspace key={me.id} me={me} onLogout={() => { void logout().catch(err => setError(message(err))); }} onExpired={() => { sessionStorage.removeItem("context-token"); setMe(null); setError("Your session expired. Sign in again."); }} />;
+  if (!me) return <WorkspaceAccount email={email} setEmail={setEmail} error={error} setError={setError} onSignedIn={signedIn} />;
+  return <ProjectWorkspace key={me.id} me={me} loginInvitation={loginInvitation} onLogout={() => { void logout().catch(err => setError(message(err))); }} onExpired={() => { sessionStorage.removeItem("context-token"); setMe(null); setLoginInvitation(""); setError("Your session expired. Sign in again."); }} />;
 }
 
 function projectFromLocation() {
   return window.location.hash.match(/^#project\/([a-zA-Z0-9_-]+)$/)?.[1] || "";
 }
 
-function ProjectWorkspace({ me, onLogout, onExpired }: { me: Person; onLogout: () => void; onExpired: () => void }) {
+function ProjectWorkspace({ me, loginInvitation, onLogout, onExpired }: { me: Person; loginInvitation: string; onLogout: () => void; onExpired: () => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [wid, setWid] = useState(projectFromLocation);
-  const [invitation, setInvitation] = useState(() => new URLSearchParams(window.location.search).get("invite") || "");
+  const [invitation, setInvitation] = useState(() => loginInvitation || new URLSearchParams(window.location.search).get("invite") || "");
   const [dialog, setDialog] = useState<"new" | "join" | null>(invitation ? "join" : null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

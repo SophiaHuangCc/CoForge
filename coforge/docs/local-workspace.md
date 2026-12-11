@@ -26,7 +26,7 @@ For a separate rehearsal with synthetic chats, run `python3 scripts/local_servic
 
 ## Use
 
-1. Sign in, then open a project or choose **New Project**. Owners and admins can invite a collaborator from **Project settings**. The recipient can open the invitation or use **Join project**.
+1. Sign in, then open a project or choose **New Project**. Owners and admins can invite a collaborator from **Project settings**. New users can open the invitation, enter their name, email and password, and select **Create account** to enter that project. Existing users can sign in and accept the invitation.
 2. Choose **Connect a chat**, select your Claude Code or Codex chat, and click **Connect this chat**. Use **Auto-sync** to choose whether later messages are included. After sharing, use the **Auto-sync** switch on your chat’s row under **Shared chats**. Teammates can see the setting, and only you can change it. With auto-sync off, **Sync latest** brings in new messages once and leaves the switch off.
    Use the unlink icon below a chat’s download button or inside its transcript to stop sharing that conversation. The computer stays connected for the others.
 3. Click a collaborator’s name to see their shared chats. **Everyone** shows all shared chats. Click a chat title to read its history or the download icon to save that chat as plain text. **Download project context** exports all currently shared chats, even when one collaborator is selected. Each export includes the stored messages, timestamps, tool metadata and capture limits.

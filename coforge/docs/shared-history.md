@@ -45,7 +45,7 @@ A team server doesn't serve the API docs or the backlog page: the docs page runs
 
 Anyone who can reach the address can send requests before signing in, so the server limits what that costs: 64 KB per request without a valid credential, 16 MB with one, 64 MB across all requests in flight, 20 seconds to finish sending a body (120 once it passes 64 KB with a valid credential, because that is when the credential is checked), and 256 connections in `serve.sh`. Past those limits it answers 401, 413, 503 or 408, and a connector treats a 503 like being offline and retries.
 
-**First person:** open the address teammates will use, choose *Need an account?*, and enter the sign-up code. Create a project, then use **People → Create invitation link** for each teammate.
+To start a team, choose **Sign up** on the sign-in page and use the sign-up code from the server administrator. Create a project and use **Project settings** to invite teammates. A new teammate can register directly from their invitation link.
 
 **Each person, on their own computer:** the connector needs Python 3.9+ on macOS or Linux and no extra packages. (`coforge.py` below is the path the website's steps show, `~/.coforge/coforge-client/coforge.py`. The connector prints its own full path in what it tells you to run next.)
 
