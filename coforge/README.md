@@ -44,7 +44,7 @@ bash scripts/serve.sh
 
 The server listens on `127.0.0.1:8010`. Set `COFORGE_PORT` if that port is taken, for example by the demo, and `DATABASE_PATH` to keep its database somewhere other than `backend/team.db`.
 
-Behind an HTTPS tunnel or proxy, also set `COFORGE_ALLOWED_HOSTS=your.host.example`, and open that address rather than 127.0.0.1, because invitation links are built from the address you open. A teammate who sees `Invalid host header` is using an address missing from `COFORGE_ALLOWED_HOSTS`: add it and restart the server. Every setting is in [Environment variables](docs/shared-history.md#environment-variables), and backing up and restarting are in [the handoff](docs/handoff.md#running-a-team-server).
+Behind an HTTPS tunnel or proxy, also set `COFORGE_ALLOWED_HOSTS=your.host.example`, and open that address rather than 127.0.0.1, because invitation links are built from the address you open. A teammate who sees `Invalid host header` is using an address missing from `COFORGE_ALLOWED_HOSTS`: add it and restart the server. Every setting is in [Environment variables](docs/shared-history.md#environment-variables), and backing up and restarting are in [Running a team server](docs/running-a-server.md).
 
 Each teammate then connects their own computer with a small Python connector (Python 3.9+ on macOS or Linux, no install needed, except `zstd` for Codex chats idle for about a week) and chooses what to share. [Shared history](docs/shared-history.md) covers hosting, what is and is not shared, summaries, assistant tools and every design decision.
 
@@ -64,7 +64,7 @@ You stay in control of what you shared. Pausing stops updates. Unsharing hides a
 
 ## Limits
 
-Two accounts can run locally for rehearsal. The hosted expo runs on Render with a persistent SQLite database. Passwords have no reset flow, the database runs on one machine, and local chat formats can change. Redaction is best effort. [Hosted release evidence](docs/final-project-evidence.md#verification-record) · [Known limits](docs/shared-history.md#known-limits)
+Two accounts can run locally for rehearsal. The hosted site runs on Render with a persistent SQLite database. Passwords have no reset flow, the database runs on one machine, and local chat formats can change. Redaction is best effort. [Hosted release evidence](docs/final-project-evidence.md#verification-record) · [Known limits](docs/shared-history.md#known-limits)
 
 ## Development
 

@@ -26,7 +26,7 @@ Start the server from the same directory.
 bash scripts/serve.sh
 ```
 
-That serves the website and API on one address and needs no Node.js once `frontend/dist` is built. It listens on `127.0.0.1:8010` by default: set `COFORGE_PORT` if that port is taken, for example by the demo. It keeps everything in `backend/team.db` unless you set `DATABASE_PATH` to another absolute path, and its first line says which file it is using. Backing up, stopping and restarting are in [the handoff](handoff.md#running-a-team-server), and every setting is in [Environment variables](#environment-variables). For teammates on other computers, also set:
+That serves the website and API on one address and needs no Node.js once `frontend/dist` is built. It listens on `127.0.0.1:8010` by default: set `COFORGE_PORT` if that port is taken, for example by the demo. It keeps everything in `backend/team.db` unless you set `DATABASE_PATH` to another absolute path, and its first line says which file it is using. Backing up, stopping and restarting are in [Running a team server](running-a-server.md), and every setting is in [Environment variables](#environment-variables). For teammates on other computers, also set:
 
 | Situation | Settings | Connector flag |
 |---|---|---|
@@ -145,7 +145,7 @@ These are shell variables, set in the shell that starts the process. Nothing loa
 | `DATABASE_PATH` | server, worker, `serve.sh`, `dev.sh` | `backend/team.db` under `serve.sh`, `backend/shared-context.db` under `dev.sh`, `shared-context.db` in the current folder on a direct start | The SQLite file. Use an absolute path. `demo.py` always uses `.demo/demo.db` |
 | `COFORGE_AUTH` | server | `demo` | `demo` or `accounts`. Anything else stops the server. `serve.sh` and `demo.py` set `accounts` |
 | `COFORGE_BRIEF_MODEL`, `COFORGE_BRIEF_OPENROUTER_KEY` | server | none | Set both to an OpenRouter model that supports structured outputs and a private API key. Members of any project can then generate its summary and decisions in one click. Explicit project model settings take precedence. |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | server | none | Used for a project with a saved model setting for that provider when no key is held in memory, so it survives a restart. Not sent to teammates. See [setting up a model](handoff.md#setting-up-an-ai-model) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | server | none | Used for a project with a saved model setting for that provider when no key is held in memory, so it survives a restart. Not sent to teammates. See [setting up a model](running-a-server.md#setting-up-an-ai-model) |
 | `DEMO_API_TOKEN`, `DEMO_WEIWEI_TOKEN` | server in demo mode, `smoke_collaboration.py` | `local-demo-token`, `local-weiwei-token` | The two demo identities' tokens |
 | `COFORGE_DEMO_PORT` | `demo.py` | `8010` | The port for new demo data. Kept data stays on its saved port until `down --reset` |
 | `COFORGE_HOME` | connector, assistant tools, legacy client | `~/.coforge` | Where the credential and share lists live. Only tests set it, and printed commands don't carry it |
